@@ -2,11 +2,12 @@ import { supabase } from "./supabase";
 import { API_ORIGIN, CAN_USE_DEV_AUTH } from "./runtime";
 import { QueryCache } from "./query-cache";
 
-type Connection = { listeners: Set<(event?: string) => void>; stop: () => void; closeTimer?: ReturnType<typeof setTimeout> };
+export type BranchRealtimeNotice = { event?: string; payload?: unknown };
+type Connection = { listeners: Set<(notice: BranchRealtimeNotice) => void>; stop: () => void; closeTimer?: ReturnType<typeof setTimeout> };
 const scopes = new WeakMap<object, Map<number, Connection>>();
 export const defaultRealtimeScope = {};
 
-export function subscribeBranch(scope: object, branchId: number, callback: () => void, includeConnected = false) {
+export function subscribeBranch(scope: object, branchId: number, callback: () => void, includeConnected = false, onNotice?: (notice: BranchRealtimeNotice) => void) {
   let connections = scopes.get(scope);
   if (!connections) { connections = new Map(); scopes.set(scope, connections); }
   let connection = connections.get(branchId);
@@ -15,7 +16,7 @@ export function subscribeBranch(scope: object, branchId: number, callback: () =>
     let retry: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     let generation = 0;
-    const listeners = new Set<(event?: string) => void>();
+    const listeners = new Set<(notice: BranchRealtimeNotice) => void>();
     async function connect() {
       const current = ++generation;
       try {
@@ -32,16 +33,24 @@ export function subscribeBranch(scope: object, branchId: number, callback: () =>
         websocket = new WebSocket(`${API_ORIGIN.replace(/^http/, "ws")}/api/v1/ws/branches/${branchId}?${params}`);
         websocket.onmessage = (message) => {
           if (stopped || current !== generation) return;
-          let event: string | undefined;
-          try { event = JSON.parse(message.data).event; } catch { /* Revalidate malformed notifications safely. */ }
+          let notice: BranchRealtimeNotice = {};
+          try {
+            const value: unknown = JSON.parse(message.data);
+            if (value && typeof value === "object") {
+              const data = value as Record<string, unknown>;
+              notice = { event: typeof data.event === "string" ? data.event : undefined, payload: data.payload };
+            }
+          } catch { /* Revalidate malformed notifications safely. */ }
+          const { event } = notice;
           if (event !== "connected") {
             if (scope instanceof QueryCache) scope.invalidate();
           }
-          listeners.forEach((listener) => listener(event));
+          listeners.forEach((listener) => listener(notice));
         };
         websocket.onclose = (event) => {
           if (stopped || current !== generation) return;
           if (event.code === 1008) window.dispatchEvent(new Event("pos:access-invalidated"));
+          listeners.forEach((listener) => listener({ event: "disconnected" }));
           retry = setTimeout(() => void connect(), 4000);
         };
       } catch { if (!stopped && current === generation) retry = setTimeout(() => void connect(), 4000); }
@@ -63,7 +72,10 @@ export function subscribeBranch(scope: object, branchId: number, callback: () =>
   const entry = connection;
   const registry = connections;
   clearTimeout(entry.closeTimer);
-  const listener = (event?: string) => { if (event !== "connected" || includeConnected) callback(); };
+  const listener = (notice: BranchRealtimeNotice) => {
+    if (notice.event !== "disconnected" && (notice.event !== "connected" || includeConnected)) callback();
+    onNotice?.(notice);
+  };
   entry.listeners.add(listener);
   return () => {
     entry.listeners.delete(listener);

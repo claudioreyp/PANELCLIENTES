@@ -19,6 +19,7 @@ import { useAuth } from "../lib/auth";
 import { useTenant } from "../lib/tenant";
 import { useDialogSurface } from "../lib/dialog";
 import { PrintNotifications } from "./PrintNotifications";
+import { OrderVoiceAlerts } from "./OrderVoiceAlerts";
 import { useAppInstallation } from "../lib/use-app-installation";
 import { preloadRoute } from "../lib/route-chunks";
 import "../pages/download-app.css";
@@ -113,6 +114,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <div><strong>{context?.business.name || "Restaurante"}</strong><small>{branch?.name || "Sucursal"}</small></div>
           </div>
           <div className="topbar-actions">
+            {branch && branch.id > 0 && user && context && context.business.id > 0 && context.business.modules?.pos && assignedRoles.some((role) => ["superadmin", "owner", "manager", "cashier", "waiter"].includes(role)) && <OrderVoiceAlerts key={`${user.id}:${context.business.id}:${branch.id}`} businessId={context.business.id} branchId={branch.id} />}
             <div className="topbar-product"><LayoutDashboard /><span>Operación en línea</span></div>
             {installation.status !== "installed" && <NavLink className="install-app-link" to="/descargar-app"><span>Instalar app</span><Download aria-hidden="true" /></NavLink>}
           </div>

@@ -11,6 +11,21 @@ class FakeSocket {
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); FakeSocket.sockets = []; });
 describe("branch realtime connections", () => {
+  it("passes event payloads to voice observers without changing existing callbacks", async () => {
+    vi.useFakeTimers(); vi.stubGlobal("WebSocket", FakeSocket);
+    const scope = {}, existing = vi.fn(), notice = vi.fn();
+    const off1 = subscribeBranch(scope, 1, existing);
+    const off2 = subscribeBranch(scope, 1, () => {}, true, notice);
+    await vi.advanceTimersByTimeAsync(0);
+    const message = { event: "payment_evidence.created", payload: { order_id: 9, id: 15 } };
+    FakeSocket.sockets[0].onmessage?.({ data: JSON.stringify(message) });
+    expect(notice).toHaveBeenCalledWith(message);
+    expect(existing).toHaveBeenCalledTimes(1);
+    FakeSocket.sockets[0].onclose?.({ code: 1006 });
+    expect(notice).toHaveBeenLastCalledWith({ event: "disconnected" });
+    expect(existing).toHaveBeenCalledTimes(1);
+    off1(); off2(); await vi.advanceTimersByTimeAsync(0);
+  });
   it("notifies opted-in printing consumers on connection and reconnection without extra sockets", async () => {
     vi.useFakeTimers(); vi.stubGlobal("WebSocket", FakeSocket);
     const scope = {}, print = vi.fn(), list = vi.fn();

@@ -1,0 +1,27 @@
+body.pos-operational .order-voice-alerts { position: relative; flex-shrink: 0; }
+body.pos-operational .order-voice-trigger { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 36px; padding: 6px 10px; border: 1px solid #e5e5e5; border-radius: 7px; background: #fff; color: #454b47; font: inherit; font-size: .875rem; cursor: pointer; }
+body.pos-operational .order-voice-trigger.is-active { color: #176d4b; background: #f3f9f5; border-color: #d6e8dc; }
+body.pos-operational .order-voice-trigger:hover { background: #edf5ef; }
+body.pos-operational .order-voice-trigger:disabled { opacity: .6; cursor: wait; }
+body.pos-operational .order-voice-trigger svg { width: 18px; height: 18px; flex-shrink: 0; }
+body.pos-operational .order-voice-panel { position: absolute; inset-block-start: calc(100% + 10px); inset-inline-end: 0; z-index: 30; width: min(330px, calc(100vw - 32px)); padding: 18px; border-radius: 12px; background: #fff; box-shadow: 0 6px 26px #182b2226; color: #262626; }
+body.pos-operational .order-voice-panel > strong { font-size: 1rem; font-weight: 600; }
+body.pos-operational .order-voice-panel p { margin: 8px 0 14px; color: #606460; font-size: .875rem; line-height: 1.5; }
+body.pos-operational .order-voice-panel .order-voice-error { color: #973a33; }
+body.pos-operational .order-voice-panel .order-voice-sync { color: #176d4b; }
+body.pos-operational .order-voice-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+body.pos-operational .order-voice-actions .button { min-height: 36px; font-size: .875rem; }
+body.pos-operational .order-voice-actions svg { width: 16px; height: 16px; }
+body.pos-operational .order-voice-panel small { display: block; margin-top: 14px; color: #606460; font-size: .875rem; line-height: 1.5; }
+body.pos-operational .order-voice-retry { padding: 0; margin-top: 12px; color: #176d4b; background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; font: inherit; font-size: .875rem; cursor: pointer; }
+.order-voice-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 900px) {
+  body.pos-operational .topbar-actions { gap: 8px; }
+  body.pos-operational .order-voice-trigger { min-height: 44px; padding-inline: 8px; }
+  body.pos-operational .order-voice-trigger span { display: none; }
+  body.pos-operational .order-voice-trigger { width: 44px; }
+  body.pos-operational .order-voice-actions .button { min-height: 44px; }
+}
+@media (max-width: 600px) {
+  body.pos-operational .order-voice-panel { position: fixed; inset-inline: 16px; inset-block-start: 66px; width: auto; max-height: calc(100dvh - 82px); overflow-y: auto; }
+}
