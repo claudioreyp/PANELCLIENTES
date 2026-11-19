@@ -12,3 +12,9 @@
 .agent-settings label { display: grid; gap: 8px; }
 .agent-payment-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; }
 .agent-payment-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 16px 0 24px; }
+.agent-pdf-file { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.agent-pdf-file > svg { flex: 0 0 24px; color: var(--pos-muted, #666); }
+.agent-pdf-file > div { display: grid; gap: 4px; min-width: 0; }
+.agent-pdf-file strong, .agent-pdf-selection strong { overflow-wrap: anywhere; font-weight: 550; }
+.agent-pdf-selection > p { display: grid; gap: 4px; }
+.agent-pdf-download-error { flex-basis: 100%; margin: 0; color: var(--pos-danger, #bd4a43); }

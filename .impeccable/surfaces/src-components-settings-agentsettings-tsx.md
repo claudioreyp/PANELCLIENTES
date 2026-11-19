@@ -42,6 +42,19 @@ movil; Configuracion usa el selector de seccion existente en tablet y movil.
 Los dialogos usan el portal y gestion de foco existentes. Los botones de teclado
 son controles reales con nombre accesible, no caracteres usados como iconos.
 
+La carta PDF opcional ocupa una tarjeta despues de las imagenes, con el mismo
+encabezado, tipografia Inter y controles del POS. Muestra un solo archivo con
+nombre y tamano; las acciones se ajustan al ancho disponible y los nombres largos
+pueden partirse. La seleccion se confirma en linea, sin visor ni recortador. Un
+reemplazo conserva el archivo guardado hasta que la API confirma el resultado.
+La eliminacion usa el dialogo existente; no elimina las imagenes ni el QR.
+
+El limite del PDF es 8 MiB y no consume los diez espacios de imagen. Se envian los
+bytes originales con version e idempotencia, y un resultado incierto se reintenta
+sin modificar esa solicitud. Las descargas solicitan el archivo al endpoint
+autenticado de la sucursal y omiten respuestas tardias al cambiar el contexto.
+Guardar el PDF no activa su envio por WhatsApp en esta fase; la tarjeta lo aclara.
+
 La pagina publica PIN tiene medidas y profundidad locales en device-access.css.
 No se promovieron sus valores puntuales a tokens globales ni se regeneraron
 DESIGN.md o su sidecar, pues el usuario pidio conservar el sistema establecido.
@@ -52,3 +65,8 @@ Capturas sinteticas de escritorio, tablet y movil bajo
 La verificacion automatizada no certifica Google Maps real, HTTPS en telefonos
 ni PostgreSQL sin un entorno aislado configurado. Detalle de activacion en
 docs/agent-device-activation.md y decisiones de producto en ../AGENTS.md.
+
+La extension PDF incluye pruebas de componente para carga, reemplazo, borrador,
+cancelacion, limites, errores, reintentos, eliminacion y descarga autenticada,
+incluidos cambios de sucursal y respuestas tardias. La evidencia visual de esta
+extension se registra por separado al verificar escritorio y movil.
