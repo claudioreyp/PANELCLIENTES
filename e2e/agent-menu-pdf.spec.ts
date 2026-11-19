@@ -28,7 +28,11 @@ test("manages one private PDF without changing images or unsaved Yape details", 
   const errors: string[] = []; page.on("pageerror", error => errors.push(error.message));
   let profile = await (await request.get(apiBase + path, { headers })).json();
   if (profile.menu_pdf) profile = await (await request.delete(`${apiBase}${path}/menu-pdf?expected_version=${profile.version}`, { headers: { ...headers, "Idempotency-Key": crypto.randomUUID() } })).json();
-  const beforeImages = profile.images;
+  const beforeImages: { id: string; bytes: Buffer }[] = await Promise.all(profile.images.map(async (image: { id: string; url: string }) => {
+    const savedImage = await request.get(new URL(image.url, "http://127.0.0.1:8009").href, { headers });
+    expect(savedImage.status()).toBe(200);
+    return { id: image.id, bytes: await savedImage.body() };
+  }));
   const beforeYape = profile.yape_number;
   await page.goto("/configuracion/agente");
   const card = page.locator("section.agent-pdf-card");
@@ -47,7 +51,12 @@ test("manages one private PDF without changing images or unsaved Yape details", 
   await expect(page.getByLabel("Nombre (opcional)")).toHaveValue("Borrador sin guardar");
   await expect(page.getByLabel("Número de Yape", { exact: true })).toHaveValue("999111222");
   profile = await (await request.get(apiBase + path, { headers })).json();
-  expect(profile.images).toEqual(beforeImages);
+  expect(profile.images.map((image: { id: string }) => image.id)).toEqual(beforeImages.map(image => image.id));
+  for (const image of beforeImages) {
+    const savedImage = await request.get(`${apiBase}${path}/images/${image.id}`, { headers });
+    expect(savedImage.status()).toBe(200);
+    expect(await savedImage.body()).toEqual(image.bytes);
+  }
   expect(profile.yape_number).toBe(beforeYape);
   const download = page.waitForEvent("download");
   await card.getByRole("button", { name: "Descargar PDF", exact: true }).click();
