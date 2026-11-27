@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type SetStateAction } from "r
 import { subscribeBranch, defaultRealtimeScope } from "./branch-realtime";
 import { useQuerySession } from "./query-session";
 
-export function usePolling<T>(loader: () => Promise<T>, dependencies: unknown[], intervalMs = 15000) {
+export function usePolling<T>(loader: () => Promise<T>, dependencies: unknown[], intervalMs = 15000, enabled = true) {
   const [data, setDataState] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -27,6 +27,7 @@ export function usePolling<T>(loader: () => Promise<T>, dependencies: unknown[],
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     setLoading(true);
     void refresh();
     const timer = window.setInterval(() => void refresh(), intervalMs);
@@ -34,7 +35,7 @@ export function usePolling<T>(loader: () => Promise<T>, dependencies: unknown[],
       window.clearInterval(timer);
       request.current += 1;
     };
-  }, [dependencyKey, intervalMs, refresh]);
+  }, [dependencyKey, enabled, intervalMs, refresh]);
 
   const setData = useCallback((next: SetStateAction<T | null>) => {
     // A local mutation is newer than any fetch already in flight. Invalidating

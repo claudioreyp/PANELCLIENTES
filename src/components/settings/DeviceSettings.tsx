@@ -105,7 +105,7 @@ function PairingDialog({ branchId, enabled, onClose, onPaired }: { branchId: num
       {!paired && !expired && <><div className="device-link"><input readOnly aria-label="Enlace de vinculación" value={link.url} /><button className="button button-secondary" onClick={() => void navigator.clipboard.writeText(link.url).then(() => setCopy(true)).catch(() => setError("No se pudo copiar. Selecciona el enlace para copiarlo manualmente."))}><Copy />{copy ? "Copiado" : "Copiar"}</button></div>{qr && <img className="device-qr" src={qr} alt="Código QR para vincular dispositivo" />}</>}
       <p role="status">{paired ? "Dispositivo vinculado. Ya puede ingresar con su PIN." : expired ? "El enlace venció. Genera uno nuevo para continuar." : `Esperando activación. Vence en ${Math.min(10, Math.max(1, Math.ceil((Date.parse(link.expires_at) - now) / 60000)))} min.`}</p>
       {error && <button className="button button-secondary" disabled={busy} onClick={() => { setError(null); setPoll(poll + 1); }}><RefreshCw />Reintentar estado</button>}
-      <footer><button className="button button-secondary" disabled={busy} onClick={() => void close()}>{paired ? "Cerrar" : "Cancelar"}</button>{!paired && <button className="button button-primary" disabled={busy} onClick={() => void close(true)}>Generar otro enlace</button>}</footer>
+      <footer><button className={paired ? "button button-primary" : "button button-secondary"} disabled={busy} onClick={() => void close()}>{paired ? "Confirmar" : "Cancelar"}</button>{!paired && <button className="button button-primary" disabled={busy} onClick={() => void close(true)}>Generar otro enlace</button>}</footer>
     </>}
   </section></div></DialogPortal>;
 }
@@ -121,7 +121,7 @@ export function DeviceSettings({ branchId, devices, canManage, onChange }: { bra
   const lifetime = useRef({ active: true });
   useLayoutEffect(() => { const current = { active: enabled }; lifetime.current = current; return () => { current.active = false; }; }, [enabled, branchId]);
   useDirtyRegistration({ dirty: false, saving: busy, save: null });
-  const visibleDevices = devices.filter((device) => !revoked.includes(device.id));
+  const visibleDevices = devices.filter((device) => device.status !== "revoked" && !revoked.includes(device.id));
   async function revoke() {
     if (!target || busy || !enabled) return;
     const current = lifetime.current; setBusy(true); setError(null);
@@ -132,10 +132,12 @@ export function DeviceSettings({ branchId, devices, canManage, onChange }: { bra
     finally { if (current.active) setBusy(false); }
   }
   return <SettingsCard title="Dispositivos con acceso por PIN" description="Vincula un dispositivo a esta sucursal para que cada miembro pueda ingresar con su PIN.">
-    <SettingsFeedback error={error} />
-    {visibleDevices.length ? <div className="settings-device-list">{visibleDevices.map((device) => <div key={device.id}><Laptop /><span><strong>{device.name}</strong><small>{device.status === "active" ? "Vinculado" : "Pendiente de activación"}</small></span><button className="icon-button" aria-label={`Desvincular ${device.name}`} disabled={busy || !canManage || !enabled} onClick={() => { key.current = settingsIdempotencyKey("device-revoke"); setTarget(device); }}><Trash2 /></button></div>)}</div> : <div className="settings-device-empty"><span><Laptop /></span><strong>Aún no hay dispositivos vinculados en esta sucursal</strong></div>}
+    <SettingsFeedback error={target ? null : error} />
+    {visibleDevices.length ? <div className="settings-device-list">{visibleDevices.map((device) => <div key={device.id}><Laptop /><span><strong>{device.name}</strong>
+      <small>{device.status === "pending" ? "Pendiente de activación" : device.last_used_at ? `Último uso: ${new Date(device.last_used_at).toLocaleDateString("es-PE", { day: "numeric", month: "short", year: "numeric" })}` : "Nunca se ha usado"}</small>
+    </span><button className="icon-button" aria-label={`Revocar ${device.name}`} disabled={busy || !canManage || !enabled} onClick={() => { key.current = settingsIdempotencyKey("device-revoke"); setTarget(device); }}><Trash2 /></button></div>)}</div> : <div className="settings-device-empty"><span><Laptop /></span><strong>Aún no hay dispositivos vinculados en esta sucursal</strong></div>}
     <button className="button button-secondary settings-centered-action" disabled={!canManage || !enabled} onClick={() => setOpen(true)}>Vincular dispositivo</button>
     {open && <PairingDialog branchId={branchId} enabled={enabled} onPaired={onChange} onClose={() => { setOpen(false); onChange(); }} />}
-    {target && <SettingsConfirmDialog title="Desvincular dispositivo" detail="Este dispositivo perderá el acceso, incluida la sesión del miembro actual." confirmLabel={error ? "Reintentar" : "Desvincular"} danger busy={busy} onCancel={() => setTarget(null)} onConfirm={() => void revoke()} />}
+    {target && <SettingsConfirmDialog title={`Revocar «${target.name}»`} detail="El dispositivo perderá el acceso por PIN y se cerrará la sesión del miembro actual. Podrás volver a vincularlo." confirmLabel={error ? "Reintentar" : "Revocar"} cancelLabel="Cancelar" danger busy={busy} error={error} onCancel={() => { setTarget(null); setError(null); }} onConfirm={() => void revoke()} />}
   </SettingsCard>;
 }

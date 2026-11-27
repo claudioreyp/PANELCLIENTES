@@ -18,6 +18,7 @@ import {
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { DialogPortal, useDialogSurface } from "../lib/dialog";
+import { allowedSection } from "../lib/staff-access";
 import { useTenant } from "../lib/tenant";
 import type { SettingsSectionSlug } from "../types/settings";
 import { DeliverySettingsSection, DeliveryTimesSettings, PaymentMethodsSettings, ServiceOptionsSettings, WhatsAppSettingsSection } from "./settings/CommerceSettings";
@@ -38,7 +39,7 @@ type SectionDefinition = {
   group?: string;
 };
 
-const sections: SectionDefinition[] = [
+const settingsSections: SectionDefinition[] = [
   { slug: "general", label: "General", icon: Settings },
   { slug: "sucursal", label: "Datos de sucursal", icon: Store },
   { slug: "servicios", label: "Opciones de servicio", icon: PackageCheck },
@@ -90,7 +91,9 @@ export function SettingsWorkspace() {
   const location = useLocation();
   const navigate = useNavigate();
   const titleId = useId();
-  const active = sections.some((section) => section.slug === seccion) ? seccion as SettingsSectionSlug : "general";
+  const sections = settingsSections.filter(section => allowedSection(context, section.slug));
+  const firstSection = sections[0]?.slug;
+  const active = sections.some((section) => section.slug === seccion) ? seccion as SettingsSectionSlug : firstSection;
   const [registration, setRegistration] = useState<DirtyRegistration>({ dirty: false, saving: false, save: null });
   const [pending, setPending] = useState<PendingNavigation | null>(null);
 
@@ -101,7 +104,7 @@ export function SettingsWorkspace() {
 
   function performNavigation(target: PendingNavigation) {
     setPending(null);
-    if (target.type === "close") navigate(returnTo, { replace: true });
+    if (target.type === "close") navigate(returnTo, { replace: true, state: returnTo === "/" ? { settingsClosed: true } : null });
     else navigate(`/configuracion/${target.slug}`, { state: location.state, replace: true });
   }
 
@@ -114,10 +117,10 @@ export function SettingsWorkspace() {
   const surfaceRef = useDialogSurface(() => requestNavigation({ type: "close" }));
 
   useEffect(() => {
-    if (seccion && !sections.some((section) => section.slug === seccion)) {
-      navigate("/configuracion/general", { replace: true, state: location.state });
+    if (firstSection && seccion && seccion !== active) {
+      navigate(`/configuracion/${firstSection}`, { replace: true, state: location.state });
     }
-  }, [location.state, navigate, seccion]);
+  }, [active, firstSection, location.state, navigate, seccion]);
 
   useEffect(() => {
     if (!registration.dirty && !registration.saving) return;

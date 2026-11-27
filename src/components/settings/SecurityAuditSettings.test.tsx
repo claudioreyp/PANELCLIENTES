@@ -6,7 +6,7 @@ import { useBranchRealtime } from "../../lib/hooks";
 import { AuditReturnLink, auditReturnPath, positiveRouteId } from "../../lib/audit-navigation";
 import { SecurityAuditSettings } from "./SecurityAuditSettings";
 
-const tenant = vi.hoisted(() => ({ branch: { id: 1 } }));
+const tenant = vi.hoisted(() => ({ branch: { id: 1 }, context: { role: "owner", business: { modules: { pos: true, cash: true } } } }));
 vi.mock("../../lib/tenant", () => ({ useTenant: () => tenant }));
 vi.mock("../../lib/api", async (original) => ({ ...await original<typeof import("../../lib/api")>(), api: vi.fn() }));
 vi.mock("../../lib/hooks", () => ({ useBranchRealtime: vi.fn() }));

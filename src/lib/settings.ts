@@ -43,7 +43,7 @@ export function memberInvitationFeedback(result: MemberSaveResult, requested: bo
   if (status === "sent") return { success: "La invitación se envió por correo.", notice: null };
   if (status === "failed") return { success: null, notice: "El miembro está guardado, pero no se pudo enviar la invitación. El acceso por correo no está confirmado." };
   if (status === "not_configured") return { success: null, notice: "El miembro está guardado, pero el envío de invitaciones no está configurado. El acceso por correo no está confirmado." };
-  return { success: null, notice: requested ? "El miembro está guardado. La API no confirmó el envío de una invitación; no se ha confirmado el acceso por correo." : null };
+  return { success: null, notice: requested ? "El miembro está guardado. Puedes reenviar la invitación desde su ficha si el correo no llega." : null };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -404,14 +404,18 @@ export async function saveSettings<TInput extends object, TOutput = TInput>(
     body: JSON.stringify(payload),
     idempotencyKey: idempotencyKey ?? settingsIdempotencyKey("settings-write"),
   });
+  if (/^\/settings\/members(?:\/\d+)?$/.test(path)) {
+    if (!isRecord(response)) throw new Error("No se pudo confirmar que el miembro quedó guardado.");
+    return response as TOutput;
+  }
   return normalizeSettingsPayload(path, response, input as unknown as TOutput);
 }
 
-export async function archiveSettingsResource(path: string, expectedVersion: number) {
+export async function archiveSettingsResource(path: string, expectedVersion: number, idempotencyKey = settingsIdempotencyKey("settings-archive")) {
   return api(path, {
     method: "DELETE",
     body: JSON.stringify({ expected_version: expectedVersion }),
-    idempotencyKey: settingsIdempotencyKey("settings-archive"),
+    idempotencyKey,
   });
 }
 

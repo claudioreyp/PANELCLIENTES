@@ -19,7 +19,7 @@ async function screenshot(page: Page, path: string) {
   await page.screenshot({ path, fullPage: true });
 }
 
-test("pairs a second browser, selects a member, authenticates with PIN and revokes access", async ({ page, browser }, info) => {
+test("pairs a second browser, switches workers by PIN and revokes access", async ({ page, browser }, info) => {
   const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/configuracion/miembros");
   await page.getByRole("button", { name: "Vincular dispositivo", exact: true }).click();
@@ -30,6 +30,7 @@ test("pairs a second browser, selects a member, authenticates with PIN and revok
   // Do not retain a usable enrollment secret in screenshot artifacts.
   await dialog.screenshot({ path: info.outputPath("pairing.png"), mask: [dialog.getByLabel("Enlace de vinculación"), dialog.getByAltText("Código QR para vincular dispositivo")] });
   const second = await browser.newContext({ viewport: page.viewportSize()!, baseURL: "http://127.0.0.1:5176" });
+  second.setDefaultTimeout(8000);
   try {
     const device = await second.newPage(); device.on("pageerror", (error) => errors.push(error.message));
     await device.goto(url);
@@ -37,39 +38,79 @@ test("pairs a second browser, selects a member, authenticates with PIN and revok
     const name = `Tablet ${info.project.name}`;
     await device.getByLabel("Nombre del dispositivo").fill(name);
     await device.getByRole("button", { name: "Activar", exact: true }).click();
-    await expect(device.getByRole("heading", { name: "Selecciona tu nombre" })).toBeVisible();
+    await expect(device.getByRole("heading", { name: "Ingresa tu PIN de miembro" })).toBeVisible();
     await expect(dialog.getByText(/Dispositivo vinculado/)).toBeVisible();
-    await dialog.getByRole("button", { name: "Cerrar", exact: true }).click();
-    await device.getByRole("button", { name: "Cajera Prueba" }).click();
+    await dialog.getByRole("button", { name: "Confirmar", exact: true }).click();
     const pad = device.getByRole("group", { name: "Teclado PIN de cuatro dígitos" });
-    await pad.press("8"); await pad.press("0"); await pad.press("6"); await pad.press("2");
+    await pad.press("8"); await pad.press("0");
     await screenshot(device, info.outputPath("pin.png"));
     await pad.press("Escape");
-    await expect(device.getByRole("button", { name: "Cajera Prueba" })).toBeFocused();
-    await device.getByRole("button", { name: "Cajera Prueba" }).click();
+    await expect(device.getByRole("status", { name: "0 de 4 dígitos ingresados" })).toBeVisible();
     for (const digit of "8062") await pad.press(digit);
-    await device.getByRole("button", { name: "Ingresar", exact: true }).click();
-    await expect(device).toHaveURL("http://127.0.0.1:5176/");
+    await expect(device).toHaveURL(/\/pedidos$/);
     const cookies = await second.cookies(apiBase);
     expect(cookies.filter((cookie) => cookie.name.startsWith("pos_")).every((cookie) => cookie.httpOnly)).toBe(true);
     expect(await device.evaluate(() => JSON.stringify(localStorage))).not.toContain("8062");
     expect((await second.request.get(`${apiBase}/settings/branches/1/agent`)).status()).toBe(403);
-    const session = await (await second.request.get(`${apiBase}/auth/devices/session`)).json();
-    await second.request.post(`${apiBase}/auth/devices/logout`, { headers: { Origin: "http://127.0.0.1:5176", "X-CSRF-Token": session.csrf_token }, data: {} });
-    await device.goto("/acceso-pin");
-    await device.getByRole("button", { name: "Responsable Prueba" }).click();
-    for (const digit of "8062") await device.getByRole("group", { name: /Teclado PIN/ }).press(digit);
-    await device.getByRole("button", { name: "Ingresar", exact: true }).click();
+    const logout = device.getByRole("button", { name: "Salir" });
+    const openMenu = device.getByRole("button", { name: "Abrir menú" });
+    await expect(logout.or(openMenu).first()).toBeVisible();
+    if (await openMenu.isVisible()) await openMenu.click();
+    await expect(logout).toBeVisible();
+    await logout.click();
+    await expect(device).toHaveURL(/\/acceso-pin$/);
+    for (const digit of "7149") await device.getByRole("group", { name: /Teclado PIN/ }).press(digit);
     await expect(device).toHaveURL("http://127.0.0.1:5176/");
     expect((await second.request.get(`${apiBase}/settings/branches/1/agent`)).status()).toBe(200);
-    await page.getByRole("button", { name: `Desvincular ${name}` }).click();
-    await page.getByRole("alertdialog", { name: "Desvincular dispositivo" }).getByRole("button", { name: "Desvincular", exact: true }).click();
+    await page.getByRole("button", { name: `Revocar ${name}` }).click();
+    await page.getByRole("alertdialog", { name: `Revocar «${name}»` }).getByRole("button", { name: "Revocar", exact: true }).click();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     expect((await second.request.get(`${apiBase}/settings/branches/1/agent`)).status()).toBe(401);
-    await device.reload();
+    await device.bringToFront();
+    await device.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(device.getByText(/Este navegador no está vinculado/)).toBeVisible();
     expect(errors).toEqual([]);
   } finally { await second.close(); }
+});
+
+test("creates a worker, changes roles and register, and removes access", async ({ page }, info) => {
+  await page.goto("/configuracion/miembros");
+  await page.getByRole("button", { name: "Nuevo miembro" }).click();
+  const drawer = page.getByRole("dialog", { name: "Agrega un miembro" });
+  const save = drawer.getByRole("button", { name: "Agregar miembro", exact: true });
+  const name = `Equipo ${info.project.name}`;
+  await drawer.getByLabel("Nombre(s)", { exact: true }).fill(name);
+  await drawer.getByLabel("Apellidos", { exact: true }).fill("Verificación");
+  await drawer.getByRole("button", { name: "Agregar PIN" }).click();
+  const digits = drawer.getByRole("group", { name: "PIN del miembro" });
+  for (const digit of "8062") await digits.press(digit);
+  await digits.press("Enter");
+  await save.click();
+  await expect(drawer.getByRole("alert")).toContainText(/PIN.*en uso/);
+  await expect(drawer.getByLabel("Nombre(s)", { exact: true })).toHaveValue(name);
+  await drawer.getByRole("button", { name: "Editar PIN" }).click();
+  await drawer.getByRole("button", { name: "Limpiar PIN" }).click();
+  for (const digit of "2501") await digits.press(digit);
+  await digits.press("Enter");
+  await save.click();
+  await expect(drawer).toBeHidden();
+  const row = page.getByRole("row").filter({ hasText: name });
+  await expect(row).toContainText("Sin roles");
+  await row.getByRole("button", { name: "Abrir acciones" }).click();
+  await row.getByRole("menuitem", { name: "Editar" }).click();
+  const edit = page.getByRole("dialog", { name: "Editar miembro" });
+  await edit.getByRole("checkbox", { name: /Cocinero/ }).check();
+  await expect(edit.getByRole("group", { name: "Cajas asignadas" })).toHaveCount(0);
+  await edit.getByRole("checkbox", { name: /Mesero/ }).check();
+  await expect(edit.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
+  await edit.getByRole("checkbox", { name: "Caja terraza" }).check();
+  await screenshot(page, info.outputPath("member-roles.png"));
+  await edit.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(row).toContainText("Mesero");
+  await row.getByRole("button", { name: "Abrir acciones" }).click();
+  await row.getByRole("menuitem", { name: "Eliminar" }).click();
+  await page.getByRole("alertdialog", { name: /Eliminar miembro/ }).getByRole("button", { name: "Eliminar" }).click();
+  await expect(row).toHaveCount(0);
 });
 
 test("updates profile, crops multiple menus, preserves full Yape QR and recovers map errors", async ({ page, request }, info) => {

@@ -25,13 +25,24 @@ const expectedManifest = {
   background_color: "#ffffff",
   theme_color: "#25824f",
 };
+const appIcons = [192, 512, 44].map(size => ({
+  src: `/icons/escalar-app-v2-${size}.png`, size, purpose: "any", colorType: 6,
+}));
 const expectedIcons = [
+  ...appIcons,
+  { src: "/icons/escalar-maskable-v2-512.png", size: 512, purpose: "maskable", colorType: 2 },
+];
+const appleIcons = [180, 167].map(size => ({
+  src: `/icons/escalar-apple-v2-${size}.png`, size, colorType: 2,
+}));
+const brandIcons = [
   { src: "/icons/escalar-icon-v1-192.png", size: 192, purpose: "any" },
   { src: "/icons/escalar-icon-v1-512.png", size: 512, purpose: "any" },
   { src: "/icons/escalar-maskable-v1-512.png", size: 512, purpose: "maskable" },
+  { src: "/icons/escalar-apple-v1-180.png", size: 180, purpose: "any" },
+  { src: "/icons/escalar-favicon-v1-64.png", size: 64, purpose: "any" },
 ];
-const appleIcon = { src: "/icons/escalar-apple-v1-180.png", size: 180 };
-const favicon = { src: "/icons/escalar-favicon-v1-64.png", size: 64 };
+const staticIcons = [...expectedIcons, ...appleIcons, ...brandIcons];
 const brandSources = ["/brand/escalar-symbol-v1.png", "/brand/escalar-wordmark-v1.png"];
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 const deepRoutes = [
@@ -54,13 +65,14 @@ function verifyManifest(manifest) {
   }
 }
 
-function verifyPng(bytes, { src, size }) {
+function verifyPng(bytes, { src, size, colorType }) {
   assert(bytes.length > 33, `${src}: truncated PNG`);
   assert(bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])), `${src}: not a PNG (HTML fallback?)`);
   assert.equal(bytes.toString("ascii", 12, 16), "IHDR", `${src}: missing PNG header`);
   assert.equal(bytes.readUInt32BE(8), 13, `${src}: invalid PNG header length`);
   assert.equal(bytes.readUInt32BE(16), size, `${src}: wrong width`);
   assert.equal(bytes.readUInt32BE(20), size, `${src}: wrong height`);
+  if (colorType !== undefined) assert.equal(bytes[25], colorType, `${src}: unexpected PNG color type`);
   assert.equal(bytes.toString("ascii", bytes.length - 8, bytes.length - 4), "IEND", `${src}: incomplete PNG`);
 }
 
@@ -83,9 +95,9 @@ function verifyHtml(html, label) {
     }
     const links = [
       ['link[rel="manifest"]', "/manifest.webmanifest"],
-      ['link[rel="icon"][type="image/png"][sizes="64x64"]', favicon.src],
-      ['link[rel="icon"][type="image/png"][sizes="192x192"]', expectedIcons[0].src],
-      ['link[rel="apple-touch-icon"][sizes="180x180"]', appleIcon.src],
+      ['link[rel="icon"][type="image/png"][sizes="44x44"]', "/icons/escalar-app-v2-44.png"],
+      ['link[rel="icon"][type="image/png"][sizes="192x192"]', "/icons/escalar-app-v2-192.png"],
+      ...appleIcons.map(({ size, src }) => [`link[rel="apple-touch-icon"][sizes="${size}x${size}"]`, src]),
     ];
     for (const [selector, href] of links) {
       assert.equal(document.querySelector(selector)?.getAttribute("href"), href, `${label}: invalid ${selector}`);
@@ -153,12 +165,12 @@ async function main() {
   assert.equal(brandMetadata.version, 1, "Unknown Escalar AI brand asset version");
   assert.deepEqual(brandMetadata.sources.map(item => item.src), brandSources, "Wrong supplied brand originals");
   assert.deepEqual(brandMetadata.icons.map(item => ({ src: item.src, size: item.size, purpose: item.purpose })),
-    [...expectedIcons, { ...appleIcon, purpose: "any" }, { ...favicon, purpose: "any" }], "Wrong generated brand icons");
+    brandIcons, "Wrong generated brand icons");
   const icons = new Map();
-  for (const icon of [...expectedIcons, appleIcon, favicon]) {
+  for (const icon of staticIcons) {
     const bytes = await readFile(new URL(icon.src.slice(1), directory));
     verifyPng(bytes, icon);
-    verifyBrandAsset(bytes, brandMetadata, icon.src);
+    if (brandIcons.includes(icon)) verifyBrandAsset(bytes, brandMetadata, icon.src);
     icons.set(icon.src, bytes);
   }
   const originals = new Map();
@@ -167,7 +179,7 @@ async function main() {
     verifyBrandAsset(bytes, brandMetadata, src);
     originals.set(src, bytes);
   }
-  console.log(`${values.source ? "Source" : "Build"} OK: manifest identity, HTML metadata/links, supplied brand originals and five PNG dimensions/hashes`);
+  console.log(`${values.source ? "Source" : "Build"} OK: manifest identity, HTML links, app icon dimensions and channel format, and original brand asset hashes`);
 
   if (!baseUrl) {
     console.log("HTTP endpoints/content types/deep routes not checked: no URL supplied.");
@@ -176,7 +188,7 @@ async function main() {
   const remoteManifest = JSON.parse((await getStatic(baseUrl, "/manifest.webmanifest", ["application/manifest+json"])).toString("utf8"));
   verifyManifest(remoteManifest);
   assert.deepEqual(remoteManifest, manifest, "Served manifest differs from the local artifact");
-  for (const icon of [...expectedIcons, appleIcon, favicon]) {
+  for (const icon of staticIcons) {
     const bytes = await getStatic(baseUrl, icon.src, ["image/png"]);
     verifyPng(bytes, icon);
     assert(bytes.equals(icons.get(icon.src)), `${icon.src}: served icon differs from local artifact`);

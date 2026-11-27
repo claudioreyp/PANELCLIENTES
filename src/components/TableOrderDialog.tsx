@@ -24,6 +24,8 @@ import { formatPosDate } from "../lib/pos-dates";
 type TableOrderDialogProps = {
   order: OrderDetail;
   table: RestaurantTable;
+  canCollect: boolean;
+  canSendBill: boolean;
   checkoutMode: boolean;
   working: boolean;
   onClose: () => void;
@@ -72,6 +74,8 @@ function tableLabel(table: RestaurantTable) {
 export function TableOrderDialog({
   order,
   table,
+  canCollect,
+  canSendBill,
   checkoutMode,
   working,
   onClose,
@@ -203,15 +207,15 @@ export function TableOrderDialog({
             </div>
             <div className="table-order-primary-actions">
               {checkoutMode && <button className="button button-secondary" type="button" onClick={onPrintAccount} disabled={working}><Printer /> Imprimir cuenta</button>}
-              <button
+              {(canCollect || canSendBill) && <button
                 className="button button-primary"
                 type="button"
                 data-dialog-initial-focus
                 onClick={checkoutMode && paymentPending ? onPayment : requestCheckout}
-                disabled={working || Boolean(order.table_released_at)}
+                disabled={working || Boolean(order.table_released_at) || (!canCollect && checkoutMode)}
               >
-                {order.table_released_at ? "Mesa liberada" : !paymentPending && totalItems > 0 ? "Liberar mesa" : checkoutMode ? "Cobrar mesa" : "Cerrar mesa"}
-              </button>
+                {order.table_released_at ? "Mesa liberada" : !canCollect ? (checkoutMode ? "Cuenta enviada a caja" : "Enviar cuenta a caja") : !paymentPending && totalItems > 0 ? "Liberar mesa" : checkoutMode ? "Cobrar mesa" : "Cerrar mesa"}
+              </button>}
               <div className="table-order-menu-wrap" ref={menu === "order" ? menuRef : undefined}>
                 <button
                   className="icon-button"
@@ -225,7 +229,7 @@ export function TableOrderDialog({
                 {menu === "order" && <div id={`${titleId}-order-actions`} className="table-order-menu order-actions" role="menu" aria-label="Acciones del pedido" onKeyDown={handleMenuKeyDown}>
                   <button type="button" role="menuitem" disabled={!checkoutMode || working || order.paid_amount > 0} onClick={() => { setMenu(null); onReopenCheckout(); }}><RotateCcw /> Reabrir mesa</button>
                   <button type="button" role="menuitem" disabled={working} onClick={() => { setMenu(null); onTransfer(); }}><ArrowRightLeft /> Transferir pedido</button>
-                  <button className="danger" type="button" role="menuitem" disabled={working} onClick={() => { setMenu(null); onCancel(false); }}><CircleX /> Cancelar pedido</button>
+                  <button className="danger" type="button" role="menuitem" disabled={working || (!canCollect && order.paid_amount > 0)} onClick={() => { setMenu(null); onCancel(false); }}><CircleX /> Cancelar pedido</button>
                 </div>}
               </div>
             </div>

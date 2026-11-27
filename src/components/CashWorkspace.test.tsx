@@ -9,7 +9,7 @@ const CashWorkspace = () => <MemoryRouter><Workspace /></MemoryRouter>;
 const apiMock = vi.hoisted(() => vi.fn());
 const tenantMock = vi.hoisted(() => ({
   branch: { id: 1, name: "Sucursal principal" },
-  context: { business: { timezone: "America/Lima" } },
+  context: { cash_register_ids: null as number[] | null, business: { timezone: "America/Lima" } },
 }));
 
 vi.mock("../lib/api", () => {
@@ -97,7 +97,7 @@ describe("CashWorkspace", () => {
   beforeEach(() => {
     apiMock.mockReset();
     tenantMock.branch = { id: 1, name: "Sucursal principal" };
-    tenantMock.context = { business: { timezone: "America/Lima" } };
+    tenantMock.context = { cash_register_ids: null, business: { timezone: "America/Lima" } };
     installApiMock();
   });
 
@@ -549,4 +549,20 @@ describe("security cash cut deep links", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByText("#3741 en Caja archivada")).not.toBeInTheDocument();
   });
+});
+
+it("checks register and branch access before opening a linked cut", async () => {
+  apiMock.mockReset();
+  tenantMock.context.cash_register_ids = [7, 99];
+  try {
+    installApiMock({ registers: [secondaryRegister, register] });
+    render(<MemoryRouter initialEntries={["/caja?register_id=99&cut_id=18"]}><Workspace /></MemoryRouter>);
+    expect(await screen.findByText("El enlace no identifica un corte y una caja válidos.")).toBeVisible();
+    expect(screen.queryByRole("option", { name: "Caja secundaria" })).toBeNull();
+    expect(await screen.findByRole("option", { name: "Caja Principal" })).toBeVisible();
+    expect(apiMock.mock.calls.some(([path]) => path === "/cash/cuts/18")).toBe(false);
+  } finally {
+    tenantMock.context.cash_register_ids = null;
+    cleanup();
+  }
 });

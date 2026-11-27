@@ -1,7 +1,7 @@
 .device-access { --device-green: #25824f; min-height: 100dvh; padding: 40px 20px; display: grid; place-items: center; background: linear-gradient(145deg, #f2fbf5, #def1e6); color: #262626; }
 .device-access-card { width: min(100%, 460px); background: #fff; padding: 32px; border-radius: 14px; box-shadow: 0 12px 36px rgb(24 64 41 / 10%); display: grid; gap: 20px; }
 .device-access-brand { display: flex; align-items: center; gap: 10px; font-size: 1.15rem; }
-.device-access-brand svg { color: var(--device-green); width: 30px; height: 30px; }
+.device-access-brand img { display: block; max-width: 100%; object-fit: contain; object-position: left; }
 .device-access-card h1 { font-size: 1.45rem; line-height: 1.35; margin: 0; text-align: center; }
 .device-access-card p { margin: 0; line-height: 1.5; }
 .device-access-card > a { color: var(--device-green); text-align: center; text-underline-offset: 4px; margin-top: 8px; }
@@ -20,4 +20,8 @@
 .device-access-error { color: #a22529; background: #ffe3e4; padding: 12px; border-radius: 8px; }
 .device-access :focus-visible { outline-color: var(--device-green); outline-offset: 3px; }
 .device-access ::selection { background: #daf1e3; }
-@media (max-width: 480px) { .device-access { padding: 20px 12px; } .device-access-card { padding: 24px; } .device-keypad button { min-height: 56px; } }
+@media (max-width: 480px) {
+  .device-access { background: #fff; place-items: start center; padding: max(28px, env(safe-area-inset-top)) 24px; }
+  .device-access-card { padding: 0; box-shadow: none; }
+  .device-keypad button { min-height: 56px; }
+}

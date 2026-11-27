@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, ShieldCheck, XCircle } from "lucide-react";
 import { apiBlob } from "../lib/api";
+import { staffAccess } from "../lib/staff-access";
 import { useTenant } from "../lib/tenant";
 import type { EvidenceReviewDetails, OrderDetail, OrderPaymentRequest, PaymentEvidence } from "../types";
 import { activePaymentRequests } from "../lib/order-detail-model";
@@ -78,7 +79,7 @@ export function OrderEvidenceHistory({ order, working, onReview }: {
   order: OrderDetail; working: boolean; onReview: (approve: boolean, evidence?: PaymentEvidence, financialReview?: EvidenceReviewDetails) => Promise<void>;
 }) {
   const { context } = useTenant();
-  const mayReview = [context?.role, ...(context?.roles || [])].some((role) => ["superadmin", "owner", "manager", "cashier"].includes(role || ""));
+  const mayReview = staffAccess(context).cash;
   const evidence = order.payment_evidences || (order.payment_evidence ? [order.payment_evidence] : []);
   const kitchenAlreadyReleased = ["agent", "n8n", "whatsapp", "whatsapp_agent"].includes(order.source || "")
     && Boolean(order.sent_to_kitchen_at || order.kitchen_tickets?.length);

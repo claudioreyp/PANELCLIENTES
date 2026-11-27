@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { api, apiBlob } from "../lib/api";
 import { OrdersPage } from "./Orders";
-vi.mock("../lib/tenant", () => ({ useTenant: () => ({ branch: { id: 1 }, context: { role: "owner", business: { id: 1, timezone: "America/Lima" } } }) }));
+vi.mock("../lib/tenant", () => ({ useTenant: () => ({ branch: { id: 1 }, context: { role: "owner", business: { modules: { pos: true, kds: true, tables: true, cash: true }, id: 1, timezone: "America/Lima" } } }) }));
 vi.mock("../lib/hooks", async original => ({ ...await original<typeof import("../lib/hooks")>(), useBranchRealtime: vi.fn() }));
 vi.mock("../lib/api", async original => ({ ...await original<typeof import("../lib/api")>(), api: vi.fn(), apiBlob: vi.fn().mockRejectedValue(new Error("offline image double")) }));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });

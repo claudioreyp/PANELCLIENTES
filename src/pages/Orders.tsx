@@ -38,6 +38,7 @@ import {
   resolveIdempotentIntent,
   type IdempotentIntent,
 } from "../lib/orders";
+import { hasStaffRole, posRoutes, staffAccess } from "../lib/staff-access";
 import { useTenant } from "../lib/tenant";
 import type { Catalog, KitchenTicket, Order, OrderDetail, OrderItemsMutationResponse, OrderItemRevisionOperation, OrderWorkspaceItem, RestaurantTable } from "../types";
 
@@ -77,7 +78,16 @@ export function OrdersPage() {
   const routeOrderId = positiveRouteId(routeParams.get("order_id"));
   const { branch, context } = useTenant();
   const timezone = context?.business.timezone || "America/Lima";
-  const [activeTab, setActiveTab] = useState<OrdersTab>("orders");
+  const routes = posRoutes(context);
+  const access = staffAccess(context);
+  const [requestedTab, setActiveTab] = useState<OrdersTab>("orders");
+  const tabs = [
+    { value: "orders" as const, label: "Panel de pedidos", allowed: routes.generalOrders },
+    { value: "tables" as const, label: "Panel de mesas", allowed: routes.tables },
+    { value: "commands" as const, label: "Comandas digitales", allowed: routes.commands },
+  ].filter(tab => tab.allowed);
+  const activeTab = tabs.find(tab => tab.value === requestedTab)?.value ?? tabs[0]?.value;
+  const [choosingRegister, setChoosingRegister] = useState(false);
   const [tableHistoryOpen, setTableHistoryOpen] = useState(false);
   const [historicalSelection, setHistoricalSelection] = useState(false);
   const historyTriggerRef = useRef<HTMLButtonElement>(null);
@@ -114,6 +124,9 @@ export function OrdersPage() {
   const [paymentRecovery, setPaymentRecovery] = useState(false);
   const [selectedTable, setSelectedTable] = useState<RestaurantTable | null>(null);
   const [tableCheckoutMode, setTableCheckoutMode] = useState(false);
+  const allowedRegisterIds = context?.cash_register_ids;
+  const hasCashRegister = routes.cash && (!allowedRegisterIds || allowedRegisterIds.length > 0);
+  const canCollectDetail = hasCashRegister && (!detail?.checkout_register_id || !allowedRegisterIds || allowedRegisterIds.includes(detail.checkout_register_id));
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferTables, setTransferTables] = useState<RestaurantTable[]>([]);
   const [transferLoading, setTransferLoading] = useState(false);
@@ -128,7 +141,7 @@ export function OrdersPage() {
   const detailRequest = useRef(0);
   const detailRef = useRef<OrderDetail | null>(detail);
   detailRef.current = detail;
-  const canEditOrders = [context?.role, ...(context?.roles || [])].some((role) => ["superadmin", "owner", "manager", "cashier", "waiter"].includes(role || ""));
+  const canEditOrders = access.orders;
   const confirmIntent = useRef<IdempotentIntent | null>(null);
   const appendIntent = useRef<IdempotentIntent | null>(null);
   const revisionIntent = useRef<IdempotentIntent | null>(null);
@@ -166,7 +179,7 @@ export function OrdersPage() {
   const catalogResource = useQuery(["catalog", branch?.id], async () => {
     if (!branch) throw new Error("Selecciona una sucursal");
     return normalizeCatalogPayload(await api<Catalog>(`/catalog?branch_id=${branch.id}`));
-  }, 30000, activeTab !== "commands");
+  }, 30000, activeTab === "orders" || activeTab === "tables");
 
   const refreshDetail = useCallback(async (orderId: number) => {
     if (!branch || !isCurrentBranch() || selectedIdRef.current !== orderId) return;
@@ -174,7 +187,7 @@ export function OrdersPage() {
     const requestId = ++detailRequest.current;
     setDetailLoading(true);
     try {
-      const next = await loadOrderDetail(orderId, requestedBranchId, historicalSelection);
+      const next = await loadOrderDetail(orderId, requestedBranchId, historicalSelection || !access.orders);
       if (
         !isCurrentBranch() || requestId !== detailRequest.current
         || selectedIdRef.current !== orderId
@@ -200,7 +213,7 @@ export function OrdersPage() {
     } finally {
       if (isCurrentBranch() && requestId === detailRequest.current) setDetailLoading(false);
     }
-  }, [branch, isCurrentBranch, historicalSelection]);
+  }, [branch, isCurrentBranch, historicalSelection, access.orders]);
 
   useEffect(() => setPage(1), [deferredSearch, branch?.id]);
 
@@ -212,6 +225,7 @@ export function OrdersPage() {
       setDetailError(null);
       setSelectedTable(null);
       setTableCheckoutMode(false);
+      setChoosingRegister(false);
       setEditingTicket(null);
       setEditingOrder(null);
       setTransferOpen(false);
@@ -249,13 +263,13 @@ export function OrdersPage() {
   }, [branch?.id]);
 
   useEffect(() => {
-    if (!routeOrderId || !branch?.id) return;
+    if (!access.orders || !routeOrderId || !branch?.id) return;
     setActiveTab("orders");
     setHistoricalSelection(false);
     setSelectedTable(null);
     selectedIdRef.current = routeOrderId;
     setSelectedId(routeOrderId);
-  }, [routeOrderId, branch?.id]);
+  }, [routeOrderId, branch?.id, access.orders]);
 
   useEffect(() => {
     confirmIntent.current = null;
@@ -275,7 +289,7 @@ export function OrdersPage() {
     setTableCheckoutMode(Boolean(detail.checkout_started_at && !detail.table_released_at));
   }, [detail, selectedId, selectedTable]);
 
-  useBranchRealtime(branch?.id, () => {
+  useBranchRealtime(activeTab === "commands" || !activeTab ? undefined : branch?.id, () => {
     if (activeTab === "orders") void workspace.refresh();
     if (selectedId) void refreshDetail(selectedId);
   });
@@ -283,7 +297,7 @@ export function OrdersPage() {
   const selectedEvidence = detail?.payment_evidence || null;
   async function refreshOrder(orderId = selectedId) {
     if (!isCurrentBranch()) return;
-    await workspace.refresh();
+    if (access.orders) await workspace.refresh();
     if (isCurrentBranch() && orderId) await refreshDetail(orderId);
   }
 
@@ -293,7 +307,7 @@ export function OrdersPage() {
     if (!action || action.disabledReason) return;
     let courierCollection: { delivery_collection: "courier_pending"; reason: string } | undefined;
     if (action.requiresCourierCollection) {
-      const mayConfirm = [context?.role, ...(context?.roles || [])].some(role => ["superadmin", "owner", "manager", "cashier", "dispatcher"].includes(role || ""));
+      const mayConfirm = access.orders || hasStaffRole(context, "dispatcher");
       if (!mayConfirm) return;
       if (!window.confirm("¿Confirmas que el cliente pagó al repartidor? El pedido se marcará entregado; el cobro seguirá pendiente de ingresar en caja. Esta acción no registra un pago.")) return;
       courierCollection = { delivery_collection: "courier_pending", reason: "Cliente pagó al repartidor; cobro pendiente de ingresar en caja, confirmado desde el POS." };
@@ -450,17 +464,18 @@ export function OrdersPage() {
     return true;
   }
 
-  async function startTableCheckout() {
+  async function startTableCheckout(registerId?: number) {
     if (!detail || !isCurrentSelection(detail) || working) return;
     setWorking(true);
     try {
-      const prepared = await prepareTableCheckout(detail);
+      const prepared = await prepareTableCheckout(detail, registerId);
       if (!isCurrentSelection(detail)) return;
-      if (prepared.remaining_amount <= 0) {
+      setChoosingRegister(false);
+      if (canCollectDetail && prepared.remaining_amount <= 0) {
         await payAndReleaseTable(prepared, []);
         return;
       }
-      setToast({ message: "Mesa cerrada para cobro.", tone: "success" });
+      setToast({ message: registerId ? "Cuenta enviada a caja." : "Mesa cerrada para cobro.", tone: "success" });
       void refreshOrder(detail.id);
     } catch (caught) {
       if (!isCurrentSelection(detail)) return;
@@ -471,15 +486,15 @@ export function OrdersPage() {
     }
   }
 
-  async function prepareTableCheckout(target: OrderDetail): Promise<OrderDetail> {
+  async function prepareTableCheckout(target: OrderDetail, registerId?: number): Promise<OrderDetail> {
     if (target.checkout_started_at) return target;
-    const body = JSON.stringify({ expected_version: target.version });
-    checkoutIntent.current = resolveIdempotentIntent(checkoutIntent.current, `${target.id}:table-checkout:start:${target.version}`, body);
+    const body = JSON.stringify({ expected_version: target.version, register_id: registerId });
+    checkoutIntent.current = resolveIdempotentIntent(checkoutIntent.current, `${target.id}:table-checkout:start:${target.version}:${registerId ?? ""}`, body);
     const response = await api<CheckoutResponse>(`/orders/${target.id}/table-checkout/start`, {
       method: "POST", idempotencyKey: checkoutIntent.current.key, body: checkoutIntent.current.body,
     });
     const saved = response.order || response;
-    if (saved.version == null || !saved.checkout_started_at || (saved.id != null && saved.id !== target.id) || (saved.branch_id != null && saved.branch_id !== target.branch_id)) throw new Error("No se pudo comprobar el cierre de esta cuenta. Actualiza el pedido antes de cobrar.");
+    if (saved.version == null || (registerId != null && saved.checkout_register_id !== registerId) || !saved.checkout_started_at || (saved.id != null && saved.id !== target.id) || (saved.branch_id != null && saved.branch_id !== target.branch_id)) throw new Error("No se pudo comprobar el cierre de esta cuenta. Actualiza el pedido antes de cobrar.");
     if (!applyCheckoutResponse(response, target, true)) throw new Error("El pedido cambió mientras cerrábamos la cuenta. Actualízalo antes de cobrar.");
     checkoutIntent.current = null;
     if (detailRef.current && detailRef.current.version > saved.version) throw new Error("El saldo de la mesa cambió mientras cerrábamos la cuenta. Revisa el importe actualizado antes de cobrar.");
@@ -504,7 +519,7 @@ export function OrdersPage() {
     setSelectedTable(null);
     setTableCheckoutMode(false);
     setDetail(null);
-    void workspace.refresh();
+    if (access.orders) void workspace.refresh();
     setToast({ message: result.table?.status === "occupied" ? "Cuenta cerrada. La mesa conserva su otra cuenta abierta." : payments.length ? "Mesa cobrada y liberada. Cocina continuará con las comandas pendientes." : "Mesa liberada. Se conservaron los pagos ya registrados.", tone: "success" });
   }
 
@@ -533,7 +548,7 @@ export function OrdersPage() {
   }
 
   async function reviewEvidence(approve: boolean, selected = selectedEvidence || undefined, financialReview?: import("../types").EvidenceReviewDetails) {
-    if (!detail || !isCurrentSelection(detail) || !selected || reviewingEvidence.current) return;
+    if (!canCollectDetail || !detail || !isCurrentSelection(detail) || !selected || reviewingEvidence.current) return;
     if (approve && (selected.requires_financial_review || financialReview?.allocation) && (!financialReview?.note.trim() || !(financialReview.confirmed_amount > 0))) return;
     const signature = `${detail.branch_id}:${detail.id}:${selected.id}:${approve}:${JSON.stringify(financialReview || null)}`;
     if (reviewIntent.current && reviewIntent.current.signature !== signature) {
@@ -611,15 +626,16 @@ export function OrdersPage() {
       setSelectedId(null);
       setSelectedTable(null);
       setTableCheckoutMode(false);
+      setChoosingRegister(false);
     } else {
       void refreshDetail(saved.id);
     }
-    void workspace.refresh();
+    if (access.orders) void workspace.refresh();
     setToast({ message: saved.financial_summary?.refunded ? "Pedido cancelado y reembolso registrado." : "Pedido cancelado y stock revertido.", tone: "success" });
   }
 
   function openPayment() {
-    if (!branch || !detail || !isCurrentSelection(detail)) return;
+    if (!canCollectDetail || !branch || !detail || !isCurrentSelection(detail)) return;
     if (isManualDeliveryPending(detail)) { setToast({ message: "Agrega un costo de envío para poder cobrar.", tone: "error" }); return; }
     const delivery = collectibleDeliveryPayment(detail);
     deliveryPaymentTarget.current = delivery ? { orderId: detail.id, branchId: detail.branch_id, requestId: delivery.id, amount: delivery.amount } : null;
@@ -629,7 +645,7 @@ export function OrdersPage() {
   }
 
   async function createPayment(selection: NewOrderCheckoutSelection) {
-    if (!detail || !isCurrentSelection(detail) || selection.deferPayment || working || deliveryPaymentProcessing.current) return;
+    if (!canCollectDetail || !detail || !isCurrentSelection(detail) || selection.deferPayment || working || deliveryPaymentProcessing.current) return;
     if (isManualDeliveryPending(detail)) { setToast({ message: "Agrega un costo de envío para poder cobrar.", tone: "error" }); return; }
     const orderId = detail.id;
     const deliveryTarget = deliveryPaymentTarget.current;
@@ -652,7 +668,7 @@ export function OrdersPage() {
             ? `Cobro del envío recibido del repartidor. Efectivo recibido: ${payment.cashReceived.toFixed(2)} PEN. Cambio: ${selection.plan.change.toFixed(2)} PEN.`
             : "Cobro del envío verificado e ingresado en caja.";
           deliveryTarget.intent = resolveIdempotentIntent(null, `${orderId}:delivery:${current.id}`, JSON.stringify({
-            method: payment.method, amount: payment.amount, cash_session_id: payment.cashSessionId || null,
+            method: payment.method, amount: payment.amount, register_id: selection.registerId, cash_session_id: payment.cashSessionId || null,
             note, expected_version: detail.version, payment_request_id: current.id,
           }));
         }
@@ -678,12 +694,12 @@ export function OrdersPage() {
           target = { ...target, ...saved };
           confirmIntent.current = null;
         }
-        target = await prepareTableCheckout(target);
+        target = await prepareTableCheckout(target, selection.registerId);
         if (!isCurrentSelection(detail)) return;
         const payments = selection.plan.payments.map((payment) => ({
           method: payment.method,
           amount: payment.amount,
-          cash_session_id: payment.cashSessionId || null,
+          register_id: selection.registerId, cash_session_id: payment.cashSessionId || null,
           note: payment.method === "cash" && payment.cashReceived != null
             ? `Efectivo recibido: ${payment.cashReceived.toFixed(2)} PEN. Cambio: ${selection.plan.change.toFixed(2)} PEN.`
             : null,
@@ -701,7 +717,7 @@ export function OrdersPage() {
         const body = JSON.stringify({
           method: payment.method,
           amount: payment.amount,
-          cash_session_id: payment.cashSessionId || null,
+          register_id: selection.registerId, cash_session_id: payment.cashSessionId || null,
           note,
           expected_version: expectedVersion,
         });
@@ -811,10 +827,11 @@ export function OrdersPage() {
       openTableIntents.current.delete(table.id);
       setSelectedTable({ ...table, status: "occupied", active_order_id: order.id });
       setTableCheckoutMode(false);
+      setChoosingRegister(false);
       setDetail(null);
       setDetailError(null);
       setSelectedId(order.id);
-      void workspace.refresh();
+      if (access.orders) void workspace.refresh();
     } catch (caught) {
       if (!isCurrentBranch()) return;
       if (isDefinitiveClientError(caught)) openTableIntents.current.delete(table.id);
@@ -886,7 +903,7 @@ export function OrdersPage() {
     setDetailLoading(false);
     setEditingOrder(null);
     setToast({ message: "Cambios del pedido guardados.", tone: "success" });
-    void workspace.refresh();
+    if (access.orders) void workspace.refresh();
     void loadOrderDetail(saved.id, saved.branch_id).then((fresh) => {
       if (!isCurrentSelection(saved)) return;
       setDetail((current) => current?.id === fresh.id && current.version <= fresh.version ? fresh : current);
@@ -941,12 +958,6 @@ export function OrdersPage() {
     setNewOrderOpen(true);
   }
 
-  const tabs: { value: OrdersTab; label: string }[] = [
-    { value: "orders", label: "Panel de pedidos" },
-    { value: "tables", label: "Panel de mesas" },
-    { value: "commands", label: "Comandas digitales" },
-  ];
-
   return (
     <div className="orders-page">
       <h1 className="orders-heading">Pedidos</h1>
@@ -966,14 +977,16 @@ export function OrdersPage() {
             onRefresh={() => void workspace.refresh()} onCreate={() => openNewOrder()} onOpen={openOrder} />
         </>}
       </div>}
-      {activeTab === "tables" && <div id="orders-panel-tables" role="tabpanel" aria-labelledby="orders-tab-tables" className="orders-tab-panel">{tableHistoryOpen && branch ? <TableHistory key={branch.id} branchId={branch.id} onBack={() => { setTableHistoryOpen(false); window.requestAnimationFrame(() => historyTriggerRef.current?.focus()); }} onOpen={(order) => openOrder(order, true)} /> : <><div className="tables-history-actions"><button ref={historyTriggerRef} className="button button-secondary" type="button" onClick={() => setTableHistoryOpen(true)}><History aria-hidden="true" /> Ver historial</button></div><TablesWorkspace onStartOrder={openTableOrder} onOpenOrder={openExistingTableOrder} /></>}</div>}
-      {activeTab === "commands" && <div id="orders-panel-commands" role="tabpanel" aria-labelledby="orders-tab-commands" className="orders-tab-panel"><DigitalCommandBoard branchId={branch?.id} /></div>}
+      {activeTab === "tables" && <div id="orders-panel-tables" role="tabpanel" aria-labelledby="orders-tab-tables" className="orders-tab-panel">{access.orders && tableHistoryOpen && branch ? <TableHistory key={branch.id} branchId={branch.id} onBack={() => { setTableHistoryOpen(false); window.requestAnimationFrame(() => historyTriggerRef.current?.focus()); }} onOpen={(order) => openOrder(order, true)} /> : <>{access.orders && <div className="tables-history-actions"><button ref={historyTriggerRef} className="button button-secondary" type="button" onClick={() => setTableHistoryOpen(true)}><History aria-hidden="true" /> Ver historial</button></div>}<TablesWorkspace onStartOrder={openTableOrder} onOpenOrder={openExistingTableOrder} /></>}</div>}
+      {activeTab === "commands" && <div id="orders-panel-commands" role="tabpanel" aria-labelledby="orders-tab-commands" className="orders-tab-panel"><DigitalCommandBoard branchId={branch?.id} canPrepare={access.prepareCommands} /></div>}
 
-      {selectedId && selectedTable && !paymentOpen && !transferOpen && (detail?.id === selectedId && detail.branch_id === branch?.id
-        ? <TableOrderDialog order={detail} table={selectedTable} checkoutMode={tableCheckoutMode} working={working} onClose={closeSelectedOrder} onStartCheckout={() => void startTableCheckout()} onReopenCheckout={() => void reopenTableCheckout()} onAppend={() => setAppendProductsOpen(true)} onEditTicket={openTicketEditor} onPrintAccount={() => void printOrderDocument()} onPrintTicket={(ticket) => void printOrderDocument(ticket)} onPayment={openPayment} onTransfer={() => void openTransfer()} onCancel={() => void cancelOrder(detail)} />
+      {selectedId && selectedTable && !choosingRegister && !paymentOpen && !transferOpen && (detail?.id === selectedId && detail.branch_id === branch?.id
+        ? <TableOrderDialog canCollect={canCollectDetail} canSendBill={Boolean(context?.business.modules.cash)} order={detail} table={selectedTable} checkoutMode={tableCheckoutMode} working={working} onClose={closeSelectedOrder} onStartCheckout={() => canCollectDetail && (!allowedRegisterIds || allowedRegisterIds.length === 1) ? void startTableCheckout(allowedRegisterIds?.[0]) : setChoosingRegister(true)} onReopenCheckout={() => void reopenTableCheckout()} onAppend={() => setAppendProductsOpen(true)} onEditTicket={openTicketEditor} onPrintAccount={() => void printOrderDocument()} onPrintTicket={(ticket) => void printOrderDocument(ticket)} onPayment={openPayment} onTransfer={() => void openTransfer()} onCancel={() => void cancelOrder(detail)} />
         : <Modal title={`Cuenta de ${selectedTable.name}`} onClose={closeSelectedOrder}>{detailLoading ? <LoadingState label="Abriendo la mesa..." /> : detailError ? <ErrorState message={detailError} onRetry={() => void refreshDetail(selectedId)} /> : <LoadingState label="Sincronizando la cuenta..." />}</Modal>)}
 
-      {selectedId && !selectedTable && !paymentOpen && !editingOrder && !editingTicket && !appendProductsOpen && <Modal
+      {choosingRegister && detail && selectedTable && branch && <SendTableBill branchId={branch.id} allowedIds={context?.cash_register_ids} working={working} onClose={() => { if (!working) setChoosingRegister(false); }} onSend={id => void startTableCheckout(id)} />}
+
+      {access.orders && selectedId && !selectedTable && !paymentOpen && !editingOrder && !editingTicket && !appendProductsOpen && <Modal
         title={detail?.id === selectedId ? `Pedido ${orderIdentityText(detail)}` : "Detalle del pedido"}
         onClose={closeSelectedOrder} wide={!historicalSelection} className={historicalSelection ? "history-order-modal" : "order-detail-modal"}
       >
@@ -983,12 +996,12 @@ export function OrdersPage() {
           : detailError ? <ErrorState message={detailError} onRetry={() => void refreshDetail(selectedId)} />
             : detail?.id === selectedId && detail.branch_id === branch?.id && (historicalSelection
               ? <HistoricalOrderContent key={detail.id} order={detail} busy={working} onPrint={() => void printOrderDocument()} onPrintTicket={(ticket) => void printOrderDocument(ticket)} />
-              : <OrderDetailContent key={detail.id} order={detail} onRefresh={() => refreshOrder(detail.id)} deliveryExpanded={deliveryExpanded} working={working} canEdit={canEditOrders} onEdit={() => setEditingOrder(detail)} onCopy={() => void copyOrder()} onEditTicket={openTicketEditor} onPrintTicket={(ticket) => void printOrderDocument(ticket)} onDeliveryToggle={() => setDeliveryExpanded((current) => !current)} onPrint={() => void printOrderDocument()} onPayment={openPayment} onReleaseTable={() => void startTableCheckout()} onAppend={() => setAppendProductsOpen(true)} onReview={reviewEvidence} onAdvance={() => void advance(detail)} onCancel={() => void cancelOrder(detail)} />)}
+              : <OrderDetailContent allowCollection={canCollectDetail} key={detail.id} order={detail} onRefresh={() => refreshOrder(detail.id)} deliveryExpanded={deliveryExpanded} working={working} canEdit={canEditOrders} onEdit={() => setEditingOrder(detail)} onCopy={() => void copyOrder()} onEditTicket={openTicketEditor} onPrintTicket={(ticket) => void printOrderDocument(ticket)} onDeliveryToggle={() => setDeliveryExpanded((current) => !current)} onPrint={() => void printOrderDocument()} onPayment={openPayment} onReleaseTable={() => void startTableCheckout()} onAppend={() => setAppendProductsOpen(true)} onReview={reviewEvidence} onAdvance={() => void advance(detail)} onCancel={() => void cancelOrder(detail)} />)}
       </Modal>}
 
       {cancelReasonOpen && detail && <OrderCancellationDialog key={`${detail.business_id}:${detail.branch_id}:${detail.id}:${context?.role}`} order={detail} onClose={() => setCancelReasonOpen(false)} onLocked={cancellationLockChanged} onSaved={finishCancellation} />}
 
-      {newOrderOpen && branch && catalogResource.data && <NewOrderDrawer branch={branch} catalog={catalogResource.data} initialChannel={newOrderTable ? "dine_in" : "counter"} table={newOrderTable} onClose={() => { if (!isCurrentBranch()) return; setNewOrderOpen(false); setNewOrderTable(null); }} onError={(message) => { if (isCurrentBranch()) setToast({ message, tone: "error" }); }} onCreated={(completion) => {
+      {newOrderOpen && branch && catalogResource.data && <NewOrderDrawer canCollect={hasCashRegister} assignedRegisterIds={context?.cash_register_ids} branch={branch} catalog={catalogResource.data} initialChannel={newOrderTable ? "dine_in" : "counter"} table={newOrderTable} onClose={() => { if (!isCurrentBranch()) return; setNewOrderOpen(false); setNewOrderTable(null); }} onError={(message) => { if (isCurrentBranch()) setToast({ message, tone: "error" }); }} onCreated={(completion) => {
         if (!isCurrentBranch()) return;
         const wasTableOrder = Boolean(newOrderTable);
         setNewOrderOpen(false);
@@ -1004,15 +1017,39 @@ export function OrdersPage() {
           message: messages[completion.outcome],
           tone: completion.outcome === "pending_and_sent" || completion.outcome === "paid_and_sent" ? "success" : "error",
         });
-        void workspace.refresh();
+        if (access.orders) void workspace.refresh();
         setSelectedId(completion.orderId);
       }} />}
       {appendProductsOpen && detail && catalogResource.data && <OrderProductPicker title={selectedTable ? `Agregar productos a ${selectedTable.name}` : "Agregar productos al pedido"} catalog={catalogResource.data} channel={orderChannelForPicker(detail.channel)} onClose={() => setAppendProductsOpen(false)} onSave={(lines) => void appendProducts(lines)} />}
       {editingTicket && detail && catalogResource.data && <OrderCommandEditor ticket={editingTicket} items={editableTicketItems(detail, editingTicket)} activeItemCount={detail.items.filter(isActiveOrderItem).length} catalog={catalogResource.data} serviceChannel={orderServiceChannel(detail)} busy={working} onClose={() => setEditingTicket(null)} onSave={(operations) => void saveItemRevisions(operations)} />}
       {editingOrder && branch && editingOrder.branch_id === branch.id && <OrderEditDrawer key={`${branch.id}:${editingOrder.id}`} order={editingOrder} branch={branch} onClose={() => setEditingOrder(null)} onSaved={finishOrderEdit} />}
-      {paymentOpen && detail && branch && <NewOrderPaymentModal branch={branch} total={deliveryPaymentTarget.current?.amount ?? (detail.remaining_amount > 0 ? detail.remaining_amount : detail.total)} busy={working} allowDeferredPayment={false} allowCombinedPayment={!deliveryPaymentTarget.current} allowedMethods={deliveryPaymentTarget.current ? ["cash", "yape"] : undefined} recovering={paymentRecovery} helperText={paymentRecovery ? "El resultado está pendiente de confirmar. Reintenta para recuperar el mismo cobro." : deliveryPaymentTarget.current ? "Registra el dinero del envío recibido por caja. El pago de los productos se conserva." : detail.channel === "dine_in" && detail.table_id && !detail.table_released_at ? "Al cobrar, la mesa quedará libre de inmediato aunque cocina siga preparando sus comandas." : ["draft", "pending_confirmation"].includes(detail.status) ? "Al registrar el pago, el pedido se enviará directamente a cocina." : "El pago quedará registrado en este pedido."} onClose={() => setPaymentOpen(false)} onConfirm={(selection) => void createPayment(selection)} />}
+      {canCollectDetail && paymentOpen && detail && branch && <NewOrderPaymentModal assignedRegisterIds={context?.cash_register_ids} requiredRegisterId={detail.checkout_register_id} branch={branch} total={deliveryPaymentTarget.current?.amount ?? (detail.remaining_amount > 0 ? detail.remaining_amount : detail.total)} busy={working} allowDeferredPayment={false} allowCombinedPayment={!deliveryPaymentTarget.current} allowedMethods={deliveryPaymentTarget.current ? ["cash", "yape"] : undefined} recovering={paymentRecovery} helperText={paymentRecovery ? "El resultado está pendiente de confirmar. Reintenta para recuperar el mismo cobro." : deliveryPaymentTarget.current ? "Registra el dinero del envío recibido por caja. El pago de los productos se conserva." : detail.channel === "dine_in" && detail.table_id && !detail.table_released_at ? "Al cobrar, la mesa quedará libre de inmediato aunque cocina siga preparando sus comandas." : ["draft", "pending_confirmation"].includes(detail.status) ? "Al registrar el pago, el pedido se enviará directamente a cocina." : "El pago quedará registrado en este pedido."} onClose={() => setPaymentOpen(false)} onConfirm={(selection) => void createPayment(selection)} />}
       {transferOpen && <Modal title="Transferir pedido" className="table-transfer-modal" onClose={() => !working && setTransferOpen(false)}>{transferLoading ? <LoadingState label="Buscando mesas libres..." /> : transferTables.length ? <div className="table-transfer-options"><p>Selecciona la mesa libre que recibirá esta cuenta.</p>{transferTables.map((table) => <button key={table.id} type="button" disabled={working} onClick={() => void transferOrder(table)}><span><strong>{table.name}</strong><small>Capacidad para {table.capacity} personas</small></span><ChevronRight /></button>)}</div> : <EmptyState title="No hay mesas libres" detail="Libera otra mesa o vuelve a intentarlo cuando esté disponible." />}</Modal>}
       {toast && <Toast {...toast} durationMs={toast.tone === "success" ? 4500 : undefined} onDismiss={() => setToast(null)} />}
     </div>
   );
+}
+
+
+function SendTableBill({ branchId, allowedIds, working, onClose, onSend }: {
+  branchId: number;
+  allowedIds?: number[] | null;
+  working: boolean;
+  onClose: () => void;
+  onSend: (id: number) => void;
+}) {
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const registers = useQuery(["checkout-registers", branchId], () => api<{ id: number; name: string; active?: boolean }[]>(`/cash/registers?branch_id=${branchId}`));
+  const available = (registers.data || []).filter(register => register.active !== false && (!allowedIds || allowedIds.includes(register.id)));
+  const selected = available.find(register => register.id === selectedId) || (available.length === 1 ? available[0] : undefined);
+  return <Modal title="Enviar cuenta a caja" onClose={onClose}>
+    {registers.error ? <ErrorState message={registers.error} onRetry={() => void registers.refresh()} />
+      : registers.loading && !registers.data ? <LoadingState label="Cargando cajas asignadas…" />
+      : !available.length ? <p>No tienes cajas asignadas en esta sucursal.</p>
+      : <label className="cash-register-picker">Caja asignada<select disabled={working} value={selected?.id || ""} onChange={event => setSelectedId(Number(event.target.value))}>
+        <option value="">Elige la caja que recibirá la cuenta</option>
+        {available.map(register => <option key={register.id} value={register.id}>{register.name}</option>)}
+      </select></label>}
+    <footer className="modal-actions"><button className="button button-secondary" disabled={working} onClick={onClose}>Cancelar</button><button className="button button-primary" disabled={working || !selected || Boolean(registers.error)} onClick={() => selected && onSend(selected.id)}>Enviar cuenta</button></footer>
+  </Modal>;
 }

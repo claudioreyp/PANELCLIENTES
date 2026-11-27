@@ -44,6 +44,7 @@ async function enterPin(drawer: HTMLElement, pin: string, trigger = "Agregar PIN
 
 function completeMember(drawer: HTMLElement) {
   fireEvent.change(within(drawer).getByLabelText("Nombre(s)"), { target: { value: "Beto" } });
+  fireEvent.change(within(drawer).getByLabelText("Apellidos"), { target: { value: "Pérez" } });
   fireEvent.click(within(drawer).getByRole("checkbox", { name: /Cajero/ }));
 }
 
@@ -53,6 +54,7 @@ beforeEach(() => {
   tenant.branch.id = 7;
   registration.mockReset();
   listing = { items: [{ ...member }], total: 1, page: 1, page_size: 10, capabilities: { assignable_roles: ["cashier", "members_manager"], can_manage_admins: false } };
+  listing.cash_registers = [{ id: 1, branch_id: 7, name: "Caja principal" }];
   apiMock.mockReset();
   apiMock.mockImplementation((path: string, options?: RequestInit) => {
     if (options?.method) return Promise.resolve({ ...member, id: 12 });
@@ -177,7 +179,7 @@ describe("member PIN popover integration", () => {
   it("explains that a linked device is required without issuing writes when entering a PIN", async () => {
     render(<Surface />);
     const drawer = await openMember();
-    expect(within(drawer).getByRole("button", { name: "Agregar PIN" })).toHaveAccessibleDescription(/vincula primero un dispositivo/);
+    expect(within(drawer).getByRole("button", { name: "Agregar PIN" })).toHaveAccessibleDescription(/dispositivos vinculados/);
     expect(screen.getByRole("button", { name: "Vincular dispositivo" })).toBeEnabled();
     await enterPin(drawer, "8062");
     expect(writes()).toHaveLength(0);

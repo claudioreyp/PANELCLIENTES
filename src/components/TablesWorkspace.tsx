@@ -13,6 +13,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { api } from "../lib/api";
 import { useBranchRealtime } from "../lib/hooks";
+import { staffAccess } from "../lib/staff-access";
 import { useQuery } from "../lib/query-session";
 import { useTenant } from "../lib/tenant";
 import { useTableZoneSession } from "../lib/table-zone-session";
@@ -92,7 +93,7 @@ function BranchTablesWorkspace({ onStartOrder, onOpenOrder }: TablesWorkspacePro
       cleaning: tables.filter((table) => table.status === "cleaning").length,
     };
   }, [resource.data?.tables]);
-  const canConfigure = !context?.role || ["superadmin", "owner", "manager"].includes(context.role);
+  const canConfigure = staffAccess(context).branchSettings;
   const openOrderByTable = useMemo(() => {
     const entries = (resource.data?.tables || [])
       .filter((table) => table.active_order_id != null)

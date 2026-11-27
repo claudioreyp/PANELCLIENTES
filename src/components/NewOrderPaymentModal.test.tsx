@@ -49,3 +49,17 @@ describe("new order payment deferral", () => {
     await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
   });
 });
+
+it("assigns digital payments to the chosen authorized register even without an open cash session", async () => {
+  vi.mocked(api).mockImplementation(async path => path.includes("/registers?") ? [{ id: 2, name: "Sala", active: true }, { id: 3, name: "Bar", active: true }, { id: 4, name: "Caja ajena", active: true }] : []);
+  const onConfirm = vi.fn();
+  render(<NewOrderPaymentModal branch={branch} total={20} busy={false} assignedRegisterIds={[2, 3]} onClose={vi.fn()} onConfirm={onConfirm} />);
+  fireEvent.click(screen.getByRole("radio", { name: /Yape/ }));
+  const select = await screen.findByRole("combobox", { name: "Caja del cobro" });
+  await screen.findByRole("option", { name: "Sala" });
+  expect(screen.queryByRole("option", { name: "Caja ajena" })).toBeNull();
+  const pay = screen.getByRole("button", { name: /^Cobrar/ });
+  expect(pay).toBeDisabled();
+  fireEvent.change(select, { target: { value: "3" } }); fireEvent.click(pay);
+  expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ registerId: 3, mode: "yape" }));
+});

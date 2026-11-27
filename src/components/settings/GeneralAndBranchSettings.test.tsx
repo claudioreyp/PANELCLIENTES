@@ -6,7 +6,7 @@ import { BranchSettings } from "./GeneralAndBranchSettings";
 const apiMock = vi.hoisted(() => vi.fn());
 const refreshMock = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/api", async (importOriginal) => ({ ...await importOriginal<typeof import("../../lib/api")>(), api: apiMock }));
-vi.mock("../../lib/tenant", () => ({ useTenant: () => ({ branch: { id: 7, name: "Principal", active: true }, refresh: refreshMock }) }));
+vi.mock("../../lib/tenant", () => ({ useTenant: () => ({ context: { role: "owner", business: { id: 1 } }, branch: { id: 7, name: "Principal", active: true }, refresh: refreshMock }) }));
 vi.mock("../ImageCropper", () => ({ ImageCropper: ({ onSave, error }: { onSave: (blob: Blob, url: string) => Promise<void>; error: string | null }) => <div role="dialog" aria-label="Recortar imagen"><button onClick={() => void onSave(new Blob(["crop"], { type: "image/png" }), "blob:crop")}>Guardar recorte</button>{error && <p>{error}</p>}</div> }));
 
 const profile = { id: 7, name: "Principal", address: "", maps_url: "", logo_url: null, cover_url: null, active: true, version: 4 };

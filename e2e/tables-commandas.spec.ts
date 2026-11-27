@@ -330,6 +330,10 @@ async function mockTablesAndCommandasApi(page: Page, options: { seedArea?: boole
     const requestUrl = new URL(request.url());
     const path = normalizedPath(request.url());
 
+    if (method === "GET" && path === "/orders/printing/pending") {
+      const hasPending = printJobs.some(job => job.status === "pending");
+      return json(route, { branch_id: 1, items: hasPending ? [{ order_id: 700, version: tableOrderVersion }] : [], next_after_order_id: null });
+    }
     if (path === "/orders/700/printing/qz") return json(route, { mode: "manual-approval", certificate: null });
     if (path === "/orders/700/printing") {
       if (method === "POST") {
@@ -361,7 +365,7 @@ async function mockTablesAndCommandasApi(page: Page, options: { seedArea?: boole
           plan: "pro",
           currency: "PEN",
           timezone: "America/Lima",
-          modules: { pos: true, tables: true, kds: true },
+          modules: { pos: true, tables: true, kds: true, cash: true },
         },
         branches: [branch],
         role: "owner",
@@ -399,6 +403,8 @@ async function mockTablesAndCommandasApi(page: Page, options: { seedArea?: boole
     }
 
     if (method === "GET" && path === "/orders") return json(route, []);
+    if (method === "GET" && path === "/cash/registers") return json(route, [{ id: 7, branch_id: 1, name: "Caja principal", active: true }]);
+    if (method === "GET" && path === "/cash/sessions") return json(route, []);
 
     if (method === "POST" && path === "/orders") {
       createdOrderPayload = request.postDataJSON() as Record<string, unknown>;
@@ -695,11 +701,13 @@ async function mockTablesAndCommandasApi(page: Page, options: { seedArea?: boole
       const items = commands.filter((command) => view === "history"
         ? ["ready", "served"].includes(command.status)
         : ["queued", "preparing"].includes(command.status));
+      const pageSize = Number(requestUrl.searchParams.get("page_size") || 12);
+      const pageNumber = Number(requestUrl.searchParams.get("page") || 1);
       return json(route, {
-        items,
+        items: items.slice((pageNumber - 1) * pageSize, pageNumber * pageSize),
         total: items.length,
-        page: 1,
-        page_size: 12,
+        page: pageNumber,
+        page_size: pageSize,
         active_count: commands.filter((command) => ["queued", "preparing"].includes(command.status)).length,
         view,
       });
@@ -1441,7 +1449,7 @@ test("opens, reopens and pays a table while its command remains in kitchen", asy
   await expect(account).toBeHidden();
   expect(mock.tables[0]).toMatchObject({ status: "available", active_order_id: null });
   expect(mock.tablePaymentPayloads).toHaveLength(1);
-  expect(mock.tablePaymentPayloads[0]).toMatchObject({ payments: [{ method: "yape", amount: 24 }] });
+  expect(mock.tablePaymentPayloads[0]).toMatchObject({ payments: [{ method: "yape", amount: 24, register_id: 7 }] });
 
   expect(mock.getCreatedOrderPayload()).toMatchObject({
     branch_id: 1,

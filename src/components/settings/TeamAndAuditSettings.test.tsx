@@ -21,6 +21,7 @@ async function openNewMember() {
   fireEvent.click(screen.getByRole("button", { name: "Nuevo miembro" }));
   const drawer = screen.getByRole("dialog", { name: "Agrega un miembro" });
   fireEvent.change(within(drawer).getByLabelText("Nombre(s)"), { target: { value: "Beto" } });
+  fireEvent.change(within(drawer).getByLabelText("Apellidos"), { target: { value: "Pérez" } });
   fireEvent.click(within(drawer).getByRole("button", { name: "Agregar PIN" }));
   const pin = within(drawer).getByRole("dialog", { name: "Editar PIN de acceso" });
   for (const digit of "1234") fireEvent.click(within(pin).getByRole("button", { name: digit }));
@@ -28,12 +29,14 @@ async function openNewMember() {
   fireEvent.click(within(drawer).getByRole("checkbox", { name: /Cajero/ }));
   fireEvent.click(within(drawer).getByRole("switch", { name: "Acceso con correo electrónico" }));
   fireEvent.change(within(drawer).getByLabelText("Correo electrónico"), { target: { value: "beto@example.com" } });
+  fireEvent.change(within(drawer).getByLabelText("Contraseña inicial"), { target: { value: "UnEjemplo!1243" } });
   return drawer;
 }
 
 describe("member settings permissions and outcomes", () => {
   beforeEach(() => {
     listing = { items: [{ ...member }], total: 32, page: 1, page_size: 10, capabilities: { assignable_roles: ["owner", "cashier", "members_manager"], can_manage_admins: true } };
+    listing.cash_registers = [{ id: 1, branch_id: 7, name: "Caja principal" }];
     apiMock.mockReset();
     apiMock.mockImplementation((path: string, options?: RequestInit) => {
       if (options?.method) return Promise.resolve({ ...member, id: 12, invitation: { delivery_status: "sent" } });
@@ -47,7 +50,7 @@ describe("member settings permissions and outcomes", () => {
   it("allows archiving an owner when the server allows it even with only one owner on this page", async () => {
     show();
     await actions();
-    expect(screen.getByRole("menuitem", { name: "Borrar" })).toBeEnabled();
+    expect(screen.getByRole("menuitem", { name: "Eliminar" })).toBeEnabled();
     expect(screen.getByRole("menuitem", { name: "Editar" })).toBeEnabled();
   });
 
@@ -56,7 +59,7 @@ describe("member settings permissions and outcomes", () => {
     show();
     await actions();
     expect(screen.getByRole("menuitem", { name: /Editar/ })).toBeDisabled();
-    expect(screen.getByRole("menuitem", { name: /Borrar/ })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: /Eliminar/ })).toBeDisabled();
   });
 
   it("fails closed when older responses omit capabilities", async () => {
@@ -66,7 +69,7 @@ describe("member settings permissions and outcomes", () => {
     await actions();
     expect(screen.getByRole("button", { name: "Nuevo miembro" })).toBeDisabled();
     expect(screen.getByRole("menuitem", { name: /Editar/ })).toBeDisabled();
-    expect(screen.getByRole("menuitem", { name: /Borrar/ })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: /Eliminar/ })).toBeDisabled();
     expect(screen.getByText(/No se pudieron verificar los permisos/)).toBeVisible();
   });
 

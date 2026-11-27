@@ -6,6 +6,7 @@ import { normalizeCatalogPayload } from "../lib/catalog";
 import { catalogAvailabilityItems } from "../lib/availability";
 import { datePreset, dashboardMoney, limaToday, shortDay, type DashboardReport, type DateRange } from "../lib/dashboard";
 import { useBranchRealtime, usePolling } from "../lib/hooks";
+import { posRoutes } from "../lib/staff-access";
 import { useTenant } from "../lib/tenant";
 import type { Catalog } from "../types";
 import { DashboardDatePicker } from "../components/DashboardDatePicker";
@@ -39,18 +40,18 @@ function DashboardBranch() {
   const today = limaToday();
   const [range, setRange] = useState<DateRange>(() => datePreset("Hoy", today));
   const activeRange = range.preset ? datePreset(range.preset, today) : range;
-  const canReport = [...(context?.roles || []), context?.role || ""].some((role) => ["superadmin", "owner", "manager", "cashier"].includes(role));
+  const { reports: canReport, availability: canViewStock } = posRoutes(context);
   const catalogResource = usePolling(async () => {
     if (!branch) throw new Error("Selecciona una sucursal");
     return normalizeCatalogPayload(await api<Catalog>(`/catalog?branch_id=${branch.id}`));
-  }, [branch?.id], 20000);
-  useBranchRealtime(branch?.id, catalogResource.refresh);
+  }, [branch?.id], 20000, canViewStock);
+  useBranchRealtime(canViewStock ? branch?.id : undefined, catalogResource.refresh);
   const unavailable = catalogResource.data ? catalogAvailabilityItems(catalogResource.data).filter((item) => !item.available) : [];
   return <div className="dashboard-page">
     <header className="dashboard-page-heading"><h1>Inicio</h1></header>
     <div className="dashboard-content">
-      <div className="dashboard-toolbar"><DashboardDatePicker value={activeRange} today={today} onChange={setRange} /><button className="dashboard-button" type="button" aria-label="Actualizar disponibilidad" onClick={() => void catalogResource.refresh()}><RefreshCcw /></button></div>
-      <div className="dashboard-grid dashboard-stock">
+      <div className="dashboard-toolbar">{canReport && <DashboardDatePicker value={activeRange} today={today} onChange={setRange} />}{canViewStock && <button className="dashboard-button" type="button" aria-label="Actualizar disponibilidad" onClick={() => void catalogResource.refresh()}><RefreshCcw /></button>}</div>
+      {canViewStock && <div className="dashboard-grid dashboard-stock">
         {[{ name: "Productos agotados", modifier: false }, { name: "Personalizaciones agotadas", modifier: true }].map((panel) => {
           const items = unavailable.filter((item) => (item.kind === "modifier") === panel.modifier);
           return <DashboardCard key={panel.name} title={panel.name} detail="Disponibilidad actual">
@@ -59,7 +60,7 @@ function DashboardBranch() {
             <Link className="dashboard-card-link" to="/disponibilidad">Ver disponibilidad</Link>
           </DashboardCard>;
         })}
-      </div>
+      </div>}
       {canReport && branch && <DashboardAnalytics key={`${branch.id}:${activeRange.from}:${activeRange.to}`} branchId={branch.id} range={activeRange} />}
     </div>
   </div>;

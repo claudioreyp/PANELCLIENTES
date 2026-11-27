@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { api, ApiError } from "../lib/api";
+import { staffAccess, hasStaffRole } from "../lib/staff-access";
 import { useTenant } from "../lib/tenant";
 import type { OrderDetail } from "../types";
 import { activePaymentRequests } from "../lib/order-detail-model";
@@ -8,7 +9,7 @@ import { Modal, Money } from "./ui";
 export function OrderDeliveryFee({ order, onSaved }: { order: OrderDetail; onSaved: () => Promise<void> }) {
   const { context } = useTenant();
   const [open, setOpen] = useState(false);
-  const allowed = [context?.role, ...(context?.roles || [])].some((role) => ["superadmin", "owner", "manager", "cashier", "dispatcher"].includes(role || ""));
+  const allowed = staffAccess(context).cash || hasStaffRole(context, "dispatcher");
   const request = activePaymentRequests(order).find((item) => item.purpose === "delivery");
   const pendingReceipt = request && (order.payment_evidences || (order.payment_evidence ? [order.payment_evidence] : []))
     .some(evidence => evidence.payment_request_id === request.id && ["evidence_received", "under_review"].includes(evidence.status));

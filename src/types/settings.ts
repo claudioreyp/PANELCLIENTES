@@ -82,6 +82,9 @@ export type DeliverySettings = VersionedSettings & {
 
 export type StaffRole =
   | "owner"
+  | "administrator"
+  | "branch_manager"
+  | "sales_analyst"
   | "members_manager"
   | "manager"
   | "menu_manager"
@@ -96,6 +99,10 @@ export type SettingsMember = VersionedSettings & {
   last_name: string;
   email: string | null;
   email_access: boolean;
+  email_status?: "disabled" | "pending" | "confirmed";
+  requires_initial_password?: boolean;
+  pin_configured?: boolean;
+  cash_register_ids?: number[];
   roles: StaffRole[];
   branch_ids: number[];
   all_branches: boolean;
@@ -111,6 +118,7 @@ export type MemberCapabilities = {
 
 export type SettingsMembers = PagedSettings<SettingsMember> & {
   capabilities?: MemberCapabilities;
+  cash_registers?: { id: number; branch_id: number; name: string }[];
 };
 
 export type MemberSaveResult = SettingsMember & {

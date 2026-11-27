@@ -8,3 +8,17 @@ export const supabase = url && publishableKey
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
     })
   : null;
+
+export function createRecoverySupabase() {
+  return url && publishableKey
+    ? createClient(url, publishableKey, {
+        auth: {
+          storageKey: `escalar-pos-recovery-${crypto.randomUUID()}`,
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+          flowType: "implicit",
+        },
+      })
+    : null;
+}

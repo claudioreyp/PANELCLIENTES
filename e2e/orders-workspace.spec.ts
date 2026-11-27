@@ -198,7 +198,7 @@ async function mockOrdersApi(page: Page, options: MockOrdersApiOptions = {}) {
           plan: "pro",
           currency: "PEN",
           timezone: "America/Lima",
-          modules: { pos: true, cash: true, inventory: true },
+          modules: { pos: true, cash: true, inventory: true, kds: true },
         },
         branches: [catalog.branch],
       });
@@ -555,7 +555,7 @@ test("completed kitchen command shows prepared products in the order detail and 
       const history = url.searchParams.get("view") === "history";
       const active = command && ["queued", "preparing"].includes(command.status);
       const items = command && (history ? !active : active) ? [{ ...command, version }] : [];
-      return json(route, { items, total: items.length, page: 1, page_size: 12, active_count: active ? 1 : 0 });
+      return json(route, { items, total: items.length, page: 1, page_size: Number(url.searchParams.get("page_size") || 12), view: history ? "history" : "active", active_count: active ? 1 : 0 });
     }
     if (!detail || !command) return json(route, {}, 404);
     expect(request.postDataJSON()).toEqual({ expected_status: command.status, expected_version: version });

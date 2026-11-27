@@ -6,7 +6,7 @@ import { OrderManualDeliveryFee } from "./OrderManualDeliveryFee";
 import { OrderDetailContent } from "./OrderDetailContent";
 
 vi.mock("../lib/api", async original => ({ ...await original<typeof import("../lib/api")>(), api: vi.fn() }));
-vi.mock("../lib/tenant", () => ({ useTenant: () => ({ context: { role: "owner", roles: [], business: { id: 1, timezone: "America/Lima" } }, branch: { id: 2 } }) }));
+vi.mock("../lib/tenant", () => ({ useTenant: () => ({ context: { role: "owner", roles: ["owner"], business: { id: 1, timezone: "America/Lima" } }, branch: { id: 2 } }) }));
 vi.mock("./AgentAttentionPanel", () => ({ AgentAttentionPanel: () => null }));
 const call = vi.mocked(api);
 const order: OrderDetail = { id: 9, business_id: 1, branch_id: 2, number: "ORDER-9", folio: 9, source: "pos", channel: "delivery", status: "preparing", payment_status: "pending", version: 4, customer_name: "Claudio", customer_phone: "944197385", delivery_address: { delivery_service: "own" }, subtotal: 10, discount: 0, delivery_fee: 0, delivery_fee_status: "pending_quote", total: 10, paid_amount: 0, remaining_amount: 10, created_at: "2026-11-07T12:00:00Z", items: [], payments: [], kitchen_tickets: [] };

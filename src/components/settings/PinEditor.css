@@ -85,3 +85,6 @@
 @media (forced-colors: active) {
   .settings-pin-dot.is-filled { background: Highlight; }
 }
+.settings-pin-anchor:has(.settings-pin-mask) { display: flex; align-items: stretch; gap: .4rem; }
+.settings-pin-mask { flex: 1; display: flex; align-items: center; background: #f5f7f5; border-radius: 6px; padding: .4rem .75rem; letter-spacing: .18em; color: #657169; }
+.settings-pin-anchor .settings-pin-mask + .settings-pin-trigger { width: auto; }

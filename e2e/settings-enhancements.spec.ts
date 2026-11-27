@@ -83,6 +83,7 @@ const test = parityTest.extend<{ settingsMock: SettingsMock }>({
             ? { latitude: profile.latitude, longitude: profile.longitude, maps_url: profile.maps_url } : null,
         });
         if (path === "/settings/members") return json(route, {
+          cash_registers: [{ id: 1, branch_id: 1, name: "Principal" }],
           items: members, total: members.length, page: 1, page_size: 10,
           capabilities: { assignable_roles: ["cashier"], can_manage_admins: false },
         });
@@ -218,6 +219,7 @@ test("configuration enhancements: PIN, cropped media, manual map fallback and fi
     await page.getByRole("button", { name: "Nuevo miembro", exact: true }).click();
     const drawer = page.getByRole("dialog", { name: "Agrega un miembro", exact: true });
     await drawer.getByLabel("Nombre(s)", { exact: true }).fill("Persona de prueba");
+    await drawer.getByLabel("Apellidos", { exact: true }).fill("Equipo");
     await drawer.getByRole("checkbox", { name: /Cajero/ }).check();
     await drawer.getByRole("button", { name: "Agregar PIN", exact: true }).click();
     const pin = page.getByRole("dialog", { name: "Editar PIN de acceso", exact: true });
@@ -235,7 +237,7 @@ test("configuration enhancements: PIN, cropped media, manual map fallback and fi
     await drawer.getByRole("button", { name: "Agregar miembro", exact: true }).click();
     await expect(drawer).toBeHidden();
     expect(settingsMock.writes[0]).toMatchObject({ path: "/settings/members", method: "POST", body: { pin: "0836", roles: ["cashier"], branch_ids: [1] } });
-    await expect(page.getByRole("button", { name: "Vincular dispositivo", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Vincular dispositivo", exact: true })).toBeEnabled();
   });
 
   await test.step("crop upload retry, cover ratio, discard guard and removal", async () => {

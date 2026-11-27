@@ -30,7 +30,7 @@ const channels = [
 ];
 
 export function PosPage() {
-  const { branch } = useTenant();
+  const { branch, context } = useTenant();
   const [searchParams] = useSearchParams();
   const [category, setCategory] = useState<number | "all">("all");
   const [search, setSearch] = useState("");
@@ -200,6 +200,7 @@ export function PosPage() {
           order_id: order.id,
           method: payment.method,
           amount: payment.amount,
+          register_id: selection.registerId,
           cash_session_id: payment.cashSessionId || null,
           note: note || null,
         });
@@ -214,6 +215,7 @@ export function PosPage() {
           body: JSON.stringify({
             method: payment.method,
             amount: payment.amount,
+            register_id: selection.registerId,
             cash_session_id: payment.cashSessionId || null,
             note,
             expected_version: expectedVersion,
@@ -336,7 +338,7 @@ export function PosPage() {
           {!configurationValidation.valid && <small className="configuration-warning">{configurationValidation.message}</small>}
         </div>
       </Modal>}
-      {checkoutOpen && branch && <NewOrderPaymentModal branch={branch} total={total} busy={saving} onClose={() => !saving && setCheckoutOpen(false)} onConfirm={(selection) => void completeOrder(selection)} />}
+      {checkoutOpen && branch && <NewOrderPaymentModal assignedRegisterIds={context?.cash_register_ids} branch={branch} total={total} busy={saving} onClose={() => !saving && setCheckoutOpen(false)} onConfirm={(selection) => void completeOrder(selection)} />}
       {toast && <Toast {...toast} onDismiss={() => setToast(null)} />}
     </div>
   );

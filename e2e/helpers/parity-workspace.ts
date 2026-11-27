@@ -12,7 +12,7 @@ const branch = {
 const business = {
   id: 1, slug: "restaurante-parity", name: "Restaurante de prueba", status: "active", plan: "pro",
   currency: "PEN", country_code: "PE", timezone: "America/Lima", version: 1,
-  modules: { pos: true, cash: true, inventory: true },
+  modules: { pos: true, cash: true, inventory: true, tables: true, kds: true },
 };
 const channels = ["pos_tables", "pos_counter", "pos_takeaway", "pos_delivery", "digital_tables", "digital_takeaway", "digital_delivery"];
 const extras = {
@@ -131,6 +131,7 @@ export const test = base.extend<{ parityMock: ParityMock }>({
         if (apiPath === "/catalog") return json(route, catalog);
         if (apiPath === "/catalog/promotions") return json(route, []);
         if (apiPath === "/reports/dashboard") return json(route, dashboard(url, state.emptyDay));
+        if (apiPath === "/orders/printing/pending") return json(route, { branch_id: branch.id, items: [], next_after_order_id: null });
         if (apiPath === "/orders/workspace") {
           if (state.workspaceContract === "unsupported") return json(route, { detail: "Unsupported workspace contract", code: "API_CONTRACT_UNSUPPORTED" }, 404);
           if (state.tableHistory) {
@@ -152,7 +153,7 @@ export const test = base.extend<{ parityMock: ParityMock }>({
         if (apiPath === "/kitchen/commands") {
           const view = url.searchParams.get("view") || "active";
           const visible = state.emptyDay || view === "history" ? [] : tickets;
-          return json(route, { items: visible, total: visible.length, active_count: state.emptyDay ? 0 : tickets.length, page: 1, page_size: 12, view });
+          return json(route, { items: visible, total: visible.length, active_count: state.emptyDay ? 0 : tickets.length, page: 1, page_size: Number(url.searchParams.get("page_size") || 12), view });
         }
         if (apiPath === "/areas") return json(route, state.tableHistory ? historyAreas : []);
         if (apiPath === "/tables") return json(route, state.tableHistory ? historyTables : []);

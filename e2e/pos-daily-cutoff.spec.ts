@@ -78,7 +78,7 @@ async function prepare(page: Page, initial: { tickets?: KitchenTicket[]; notices
     const reply = (body: unknown, status = 200) => route.fulfill({ status, json: body });
     if (request.method() === "GET" && path === "/context") return reply({
       role: "owner", roles: ["owner"],
-      business: { id: 1, slug: "synthetic-daily-cutoff", name: "Restaurante de prueba", status: "active", currency: "PEN", timezone: "America/Lima", modules: { pos: true, cash: true, inventory: true } },
+      business: { id: 1, slug: "synthetic-daily-cutoff", name: "Restaurante de prueba", status: "active", currency: "PEN", timezone: "America/Lima", modules: { pos: true, cash: true, inventory: true, kds: true } },
       branches: [{ id: 1, business_id: 1, name: "Sucursal principal", active: true }],
     });
     if (request.method() === "GET" && path === "/agent-attention") return reply(notices.filter(item => item.status !== "resolved"));

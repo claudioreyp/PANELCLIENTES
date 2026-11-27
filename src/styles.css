@@ -550,6 +550,23 @@ label select { width: 100%; border: 1px solid var(--line); border-radius: 10px; 
 .login-form h2 { font-size: 2rem; margin: 0; }
 .login-form > p { color: var(--muted); line-height: 1.5; }
 .security-note { text-align: center; }
+.password-recovery-link { display: inline-flex; align-items: center; min-height: 44px; border: 0; padding: 0; background: transparent; color: var(--green-700); font-size: .95rem; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.password-recovery-link:hover:not(:disabled) { color: var(--green-950); }
+.password-recovery-link:focus-visible { outline: 2px solid var(--green-700); outline-offset: 3px; }
+.password-recovery-link:disabled { opacity: .55; cursor: wait; }
+.login-recovery-link { justify-self: center; }
+
+.password-recovery-page { min-height: 100svh; padding: clamp(16px, 5vw, 28px); }
+.password-recovery-card { gap: 16px; padding: clamp(24px, 6vw, 44px); border-radius: var(--radius); }
+.password-recovery-brand { display: block; width: 174px; height: 58px; object-fit: contain; }
+.password-recovery-card h1 { font-size: clamp(1.55rem, 5.5vw, 2rem); line-height: 1.18; }
+.password-recovery-card > p { margin: 0; overflow-wrap: anywhere; }
+.password-recovery-card label { font-size: .9rem; }
+.password-recovery-card input { min-height: 44px; font-size: 1rem; }
+.password-recovery-card .button { min-height: 44px; }
+.password-recovery-card > .password-recovery-link { justify-self: start; }
+.password-recovery-actions { display: flex; flex-wrap: wrap; column-gap: 20px; }
+.password-recovery-card .form-error { font-size: .9rem; line-height: 1.45; }
 
 .public-store, .public-reservation { min-height: 100vh; background: #f6f1e8; }
 .store-header, .public-reservation > header { height: 78px; max-width: 1280px; margin: auto; padding: 0 25px; display: flex; justify-content: space-between; align-items: center; }

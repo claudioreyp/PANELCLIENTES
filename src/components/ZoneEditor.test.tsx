@@ -8,7 +8,7 @@ import type { RestaurantTable } from "../types";
 const apiMock = vi.hoisted(() => vi.fn());
 const tenant = vi.hoisted(() => ({
   branch: { id: 7, name: "Principal" },
-  context: { business: { id: 1 }, branches: [{ id: 7 }, { id: 8 }] },
+  context: { role: "owner", business: { id: 1 }, branches: [{ id: 7 }, { id: 8 }] },
   selectBranch: vi.fn(),
 }));
 vi.mock("../lib/tenant", () => ({ useTenant: () => tenant }));

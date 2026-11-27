@@ -23,6 +23,7 @@ export function PinEditor({ value, onChange, preserveExisting = false, disabled 
     <div className="settings-pin-editor" role="group" aria-labelledby={`${id}-label`}>
       <span className="settings-pin-label" id={`${id}-label`}>PIN de acceso</span>
       <div className="settings-pin-anchor">
+        {(value || preserveExisting) && <span className="settings-pin-mask" aria-hidden="true">••••</span>}
         <button
           ref={triggerRef}
           type="button"
@@ -36,12 +37,13 @@ export function PinEditor({ value, onChange, preserveExisting = false, disabled 
             triggerRef.current?.focus();
             setOpen(!open);
           }}
-        >{value ? "Editar PIN" : preserveExisting ? "Cambiar PIN" : "Agregar PIN"}</button>
+          aria-label={value ? "Editar PIN" : preserveExisting ? "Cambiar PIN" : "Agregar PIN"}
+        >{value || preserveExisting ? "Cambiar" : "Agregar PIN"}</button>
         {open && !disabled && <PinPopover id={`${id}-popover`} value={value} onChange={onChange} preserveExisting={preserveExisting} onClose={() => setOpen(false)} />}
       </div>
       <small className="settings-pin-hint" id={`${id}-hint`}>
-        {preserveExisting ? "Déjalo vacío para conservar el PIN actual. " : "Ingresa 4 dígitos. "}
-        Se guarda al guardar el miembro y no se vuelve a mostrar. Para ingresar por PIN, vincula primero un dispositivo a la sucursal.
+        Con este PIN de 4 dígitos el miembro inicia sesión en los dispositivos vinculados a su sucursal.
+        {preserveExisting && " Déjalo vacío para conservar el PIN actual."}
       </small>
       {incomplete && <small className="settings-pin-error" id={`${id}-error`}>Completa los 4 dígitos antes de guardar el miembro.</small>}
     </div>

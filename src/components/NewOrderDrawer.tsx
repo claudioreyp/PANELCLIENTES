@@ -28,6 +28,8 @@ export type NewOrderCompletion = {
 };
 
 type NewOrderDrawerProps = {
+  canCollect?: boolean;
+  assignedRegisterIds?: number[] | null;
   branch: Branch;
   catalog: Catalog;
   onClose: () => void;
@@ -51,7 +53,7 @@ function channelLabel(channel: OrderDraftChannel) {
   return "Domicilio";
 }
 
-export function NewOrderDrawer({ branch, catalog, onClose, onCreated, onError, initialChannel = "counter", table = null }: NewOrderDrawerProps) {
+export function NewOrderDrawer({ canCollect = true, assignedRegisterIds, branch, catalog, onClose, onCreated, onError, initialChannel = "counter", table = null }: NewOrderDrawerProps) {
   const titleId = useId();
   const [channel, setChannel] = useState<OrderDraftChannel>(initialChannel);
   const [cart, setCart] = useState<OrderCartLine[]>([]);
@@ -175,7 +177,7 @@ export function NewOrderDrawer({ branch, catalog, onClose, onCreated, onError, i
     if (saveIntent.current?.pending && saveIntent.current.scope !== scope) { onError("Regresa a la sucursal original para recuperar el pedido pendiente de confirmación."); return; }
     const current = lifetime.current;
     const stillHere = () => current.active && lifetime.current === current;
-    const deferPayment = checkout.pendingDeliveryQuote || selection.deferPayment;
+    const deferPayment = !canCollect || checkout.pendingDeliveryQuote || selection.deferPayment;
     processingRef.current = true;
     setSaving(true);
     try {
@@ -234,6 +236,7 @@ export function NewOrderDrawer({ branch, catalog, onClose, onCreated, onError, i
             order_id: order.id,
             method: payment.method,
             amount: payment.amount,
+            register_id: selection.registerId,
             cash_session_id: payment.cashSessionId || null,
             note: note || null,
           });
@@ -248,6 +251,7 @@ export function NewOrderDrawer({ branch, catalog, onClose, onCreated, onError, i
             body: JSON.stringify({
               method: payment.method,
               amount: payment.amount,
+              register_id: selection.registerId,
               cash_session_id: payment.cashSessionId || null,
               note,
               expected_version: expectedVersion,
@@ -365,7 +369,7 @@ export function NewOrderDrawer({ branch, catalog, onClose, onCreated, onError, i
         </section>
       </div>
       {pickerOpen && <OrderProductPicker catalog={catalog} channel={channel} initialLines={cart} onClose={() => setPickerOpen(false)} onSave={(lines) => { setCart(lines); setPickerOpen(false); }} />}
-      {checkoutOpen && checkout && <NewOrderPaymentModal branch={branch} total={checkout.total} busy={saving} forceDeferredPayment={checkout.pendingDeliveryQuote} onClose={() => {
+      {checkoutOpen && checkout && <NewOrderPaymentModal assignedRegisterIds={assignedRegisterIds} branch={branch} total={checkout.total} busy={saving} forceDeferredPayment={checkout.pendingDeliveryQuote || !canCollect} deferredReason={!canCollect ? "El pedido quedará pendiente de cobro." : undefined} onClose={() => {
         if (saveIntent.current?.pending) { onError("Falta verificar la creación. Reintenta para recuperar el mismo pedido sin duplicarlo."); return; }
         restoreCheckoutFocus.current = true;
         setCheckout(null);

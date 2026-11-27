@@ -192,7 +192,7 @@ async function request(input: RequestInfo | URL, init?: RequestInit): Promise<Re
 
   for (let attempt = 0; ; attempt += 1) {
     try {
-      return await fetch(input, { ...init, ...(localStorage.getItem("impulsa.authMode") === "device" ? { credentials: "include" as const } : {}) });
+      return await fetch(input, { ...init, ...(init?.credentials === undefined && localStorage.getItem("impulsa.authMode") === "device" ? { credentials: "include" as const } : {}) });
     } catch (caught) {
       const aborted = caught instanceof DOMException && caught.name === "AbortError";
       if (aborted || attempt >= retryDelays.length) {
@@ -210,6 +210,8 @@ export async function api<T>(path: string, options: RequestInit & { idempotencyK
   if (options.body && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
   if (options.idempotencyKey) headers.set("Idempotency-Key", options.idempotencyKey);
   const method = (options.method || "GET").toUpperCase();
+  // Discovery must work after the selected branch is removed from a membership.
+  if (method === "GET" && /^\/(?:context|me)\/?(?:\?|$)/.test(path)) headers.delete("X-Branch-Id");
   const cache = options.cache ?? (method === "GET" || method === "HEAD" ? "no-store" : undefined);
   const response = await request(`${API_BASE}${path}`, { ...options, cache, headers });
   const isJson = response.headers.get("content-type")?.includes("application/json");

@@ -87,7 +87,7 @@ describe("shipping uses the regular POS checkout", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reintentar confirmación" }));
     expect(confirm.mock.calls[1][0]).toEqual(confirm.mock.calls[0][0]);
   });
-  it("recovers the frozen payment when cash sessions arrive after its first submission", async () => {
+  it("waits for authorized sessions before submitting and preserves the selection on retry", async () => {
     let resolveSessions!: (sessions: unknown) => void;
     const sessions = new Promise(resolve => { resolveSessions = resolve; });
     vi.mocked(api).mockImplementation(async path => path.startsWith("/cash/registers")
@@ -100,15 +100,19 @@ describe("shipping uses the regular POS checkout", () => {
     fireEvent.click(screen.getByRole("radio", { name: /Efectivo/ }));
     fireEvent.change(screen.getByLabelText("Cantidad recibida"), { target: { value: "6" } });
     fireEvent.click(screen.getByRole("button", { name: /^Cobrar / }));
-    expect(confirm).toHaveBeenCalledTimes(1);
-    view.rerender(<NewOrderPaymentModal {...props} recovering />);
+    expect(confirm).not.toHaveBeenCalled();
     await act(async () => resolveSessions([
       { id: 4, register_id: 1, status: "open" }, { id: 5, register_id: 1, status: "open" },
     ]));
+    fireEvent.change(screen.getByLabelText("Turno de caja"), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Cobrar / }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    view.rerender(<NewOrderPaymentModal {...props} recovering />);
     expect(screen.getByLabelText("Turno de caja")).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Reintentar confirmación" }));
     expect(confirm).toHaveBeenCalledTimes(2);
-    expect(confirm.mock.calls[1][0].plan.error).toMatch(/Selecciona la caja/);
+    expect(confirm.mock.calls[1][0]).toEqual(confirm.mock.calls[0][0]);
+    expect(confirm.mock.calls[1][0].plan.payments[0].cashSessionId).toBe(5);
   });
 });
 

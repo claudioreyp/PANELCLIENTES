@@ -3,6 +3,7 @@ import { OrderPendingAdditions } from "./OrderPendingAdditions";
 import { ChefHat, ChevronDown, ChevronRight, CircleX, Clipboard, Pencil, ExternalLink, MapPin, MessageCircle, PackageCheck, Plus, Printer, Truck } from "lucide-react";
 import type { EvidenceReviewDetails, KitchenTicket, OrderDetail, PaymentEvidence } from "../types";
 import { appendAllowed, collectibleDeliveryPayment, countLabel, formatChannel, hasOpenPaymentEvidence, isManualDelivery, isManualDeliveryPending, nextAction, orderLocation, pendingDeliveryPayment } from "../lib/order-detail-model";
+import { staffAccess, hasStaffRole } from "../lib/staff-access";
 import { useTenant } from "../lib/tenant";
 import { hasDistinctAgentModification, agentAdditionLabel, deliveryServices, fulfillmentLocked, getDeliveryService, isActiveOrderItem, isOrderEditable, whatsappPhone } from "../lib/order-presentation";
 import { formatPosDate } from "../lib/pos-dates";
@@ -18,6 +19,7 @@ import { OrderFinancials } from "./OrderFinancials";
 
 type DetailContentProps = {
   canEdit: boolean;
+  allowCollection?: boolean;
   onEdit: () => void;
   onCopy: () => void;
   onEditTicket: (ticket: KitchenTicket) => void;
@@ -41,21 +43,21 @@ function ReceiptAmount({ value }: { value: number }) {
   return <>{Number(value).toLocaleString("es-PE", { maximumFractionDigits: 2 })} S/</>;
 }
 
-export function OrderDetailContent({ order, onRefresh, deliveryExpanded, working, canEdit, onEdit, onCopy, onEditTicket, onPrintTicket, onDeliveryToggle, onPrint, onPayment, onReleaseTable, onAppend, onReview, onAdvance, onCancel }: DetailContentProps) {
+export function OrderDetailContent({ order, onRefresh, deliveryExpanded, working, canEdit, allowCollection = true, onEdit, onCopy, onEditTicket, onPrintTicket, onDeliveryToggle, onPrint, onPayment, onReleaseTable, onAppend, onReview, onAdvance, onCancel }: DetailContentProps) {
   const { context } = useTenant();
   const location = orderLocation(order);
   const action = nextAction(order);
-  const mayConfirmCourier = [context?.role, ...(context?.roles || [])].some(role => ["superadmin", "owner", "manager", "cashier", "dispatcher"].includes(role || ""));
+  const mayConfirmCourier = staffAccess(context).cash || hasStaffRole(context, "dispatcher");
   const actionBlock = action?.disabledReason || (action?.requiresCourierCollection && !mayConfirmCourier ? "Un encargado debe confirmar el cobro pendiente del repartidor." : undefined);
   const deliveryPayment = pendingDeliveryPayment(order);
   const deliveryOnlyBalance = Boolean(deliveryPayment && Math.abs(order.remaining_amount - deliveryPayment.amount) < 0.005);
-  const mayCollectDelivery = [context?.role, ...(context?.roles || [])].some(role => ["superadmin", "owner", "manager", "cashier"].includes(role || ""));
-  const canCollect = canEdit && (!deliveryOnlyBalance || (mayCollectDelivery && Boolean(collectibleDeliveryPayment(order))));
+  const mayCollectDelivery = staffAccess(context).cash;
+  const canCollect = allowCollection && canEdit && mayCollectDelivery && (!deliveryOnlyBalance || Boolean(collectibleDeliveryPayment(order)));
   const manualPending = isManualDeliveryPending(order);
   const mayEditManualFee = canEdit && isOrderEditable(order) && !fulfillmentLocked(order) && !["dispatched", "delivered", "closed", "cancelled"].includes(order.status);
   const phone = whatsappPhone(order.customer_phone);
   const canAppend = canEdit && appendAllowed(order);
-  const canReleaseTable = canEdit && onReleaseTable && order.channel === "dine_in" && Boolean(order.table_id) && !order.table_released_at && order.remaining_amount === 0 && order.items.some(isActiveOrderItem) && order.status !== "cancelled" && !hasOpenPaymentEvidence(order);
+  const canReleaseTable = allowCollection && mayCollectDelivery && canEdit && onReleaseTable && order.channel === "dine_in" && Boolean(order.table_id) && !order.table_released_at && order.remaining_amount === 0 && order.items.some(isActiveOrderItem) && order.status !== "cancelled" && !hasOpenPaymentEvidence(order);
   const additionLabel = agentAdditionLabel(order.recent_agent_addition);
   const source = order.source === "pos" ? "Punto de venta" : order.source === "public_store" ? "Menú digital" : ["agent", "integration", "n8n", "whatsapp_agent", "whatsapp"].includes(order.source) ? "WhatsApp" : order.source;
   return <div className="order-detail-content">

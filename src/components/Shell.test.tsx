@@ -4,7 +4,7 @@ import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from "r
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Shell } from "./Shell";
 
-const assigned = vi.hoisted(() => ({ roles: ["owner"] as string[], role: undefined as string | undefined }));
+const assigned = vi.hoisted(() => ({ roles: ["owner"] as string[] | undefined, role: undefined as string | undefined }));
 
 vi.mock("../lib/auth", () => ({ useAuth: () => ({ user: { email: "owner@example.test" }, signOut: vi.fn() }) }));
 vi.mock("../lib/tenant", () => ({ useTenant: () => ({
@@ -36,7 +36,7 @@ describe("accessible operational shell", () => {
   });
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-  it.each(["superadmin", "owner", "manager", "members_manager"])("links %s to the existing agent route in the same tab", (role) => {
+  it.each(["superadmin", "owner", "manager", "administrator"])("links %s to the existing agent route in the same tab", (role) => {
     assigned.roles = [role]; media.matches = false;
     renderShell();
     const agent = screen.getByRole("link", { name: "Agente de Whatsapp" });
@@ -45,19 +45,20 @@ describe("accessible operational shell", () => {
     expect(screen.queryByRole("link", { name: "Menú digital" })).not.toBeInTheDocument();
   });
 
-  it.each(["cashier", "kitchen", "menu_manager"])("does not advertise agent settings to %s", (role) => {
+  it.each(["cashier", "kitchen", "menu_manager", "members_manager"])("does not advertise agent settings to %s", (role) => {
     assigned.roles = [role]; media.matches = false;
     renderShell();
     expect(screen.queryByRole("link", { name: "Agente de Whatsapp" })).not.toBeInTheDocument();
   });
 
-  it("preserves the route role fallback and the legacy empty-role behavior", () => {
-    media.matches = false; assigned.roles = []; assigned.role = "manager";
+  it("accepts a legacy role and treats an explicit empty assignment as authoritative", () => {
+    media.matches = false; assigned.roles = undefined; assigned.role = "manager";
     const view = renderShell();
     expect(screen.getByRole("link", { name: "Agente de Whatsapp" })).toBeVisible();
-    view.unmount(); assigned.role = undefined;
+    view.unmount(); assigned.roles = [];
     renderShell();
-    expect(screen.getByRole("link", { name: "Agente de Whatsapp" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Agente de Whatsapp" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Pedidos" })).toBeNull();
   });
 
   it("closes the mobile menu and retains the full originating URL for agent settings", async () => {

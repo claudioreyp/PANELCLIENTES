@@ -11,11 +11,13 @@ import {
   Menu,
   PackageOpen,
   Settings,
+  Truck,
   X,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../lib/auth";
+import { posRoutes, staffAccess } from "../lib/staff-access";
 import { useTenant } from "../lib/tenant";
 import { useDialogSurface } from "../lib/dialog";
 import { PrintNotifications } from "./PrintNotifications";
@@ -25,14 +27,6 @@ import { preloadRoute } from "../lib/route-chunks";
 import "../pages/download-app.css";
 
 const MOBILE_NAV_QUERY = "(max-width: 900px)";
-
-const navigation = [
-  { to: "/", label: "Inicio", icon: Home, end: true, module: null },
-  { to: "/pedidos", label: "Pedidos", icon: ClipboardList, module: "pos" },
-  { to: "/catalogo", label: "Menú", icon: BookOpenText, module: "pos", roles: ["superadmin", "owner", "manager"] },
-  { to: "/caja", label: "Caja", icon: Banknote, module: "cash" },
-  { to: "/disponibilidad", label: "Disponibilidad", icon: Archive, module: "inventory" },
-];
 
 export function Shell({ children }: { children: ReactNode }) {
   const installation = useAppInstallation();
@@ -46,7 +40,16 @@ export function Shell({ children }: { children: ReactNode }) {
   const [menuLocation, setMenuLocation] = useState(location.key);
   const mobileMenuOpen = isMobile && menuOpen && menuLocation === location.key;
   const sidebarRef = useDialogSurface(() => setMenuOpen(false), { enabled: mobileMenuOpen });
-  const assignedRoles = context?.roles?.length ? context.roles : context?.role ? [context.role] : [];
+  const access = staffAccess(context);
+  const routes = posRoutes(context);
+  const navigation = [
+    { to: "/", label: "Inicio", icon: Home, end: true, visible: routes.dashboard },
+    { to: "/pedidos", label: "Pedidos", icon: ClipboardList, visible: routes.orders },
+    { to: "/delivery", label: "Repartos", icon: Truck, visible: routes.delivery },
+    { to: "/catalogo", label: "Menú", icon: BookOpenText, visible: routes.menu },
+    { to: "/caja", label: "Caja", icon: Banknote, visible: routes.cash },
+    { to: "/disponibilidad", label: "Disponibilidad", icon: Archive, visible: routes.availability },
+  ];
 
   useEffect(() => {
     document.body.classList.add("pos-operational");
@@ -88,19 +91,15 @@ export function Shell({ children }: { children: ReactNode }) {
           </select></div>
         </label>
         <nav>
-          {navigation.filter((item) => {
-            if (item.module && !context?.business.modules[item.module]) return false;
-            if ("roles" in item && item.roles && assignedRoles.length && !assignedRoles.some((role) => item.roles?.includes(role))) return false;
-            return true;
-          }).map(({ to, label, icon: Icon, end }) => (
+          {navigation.filter(item => item.visible).map(({ to, label, icon: Icon, end }) => (
             <NavLink key={to} to={to} end={end} onMouseEnter={() => preloadRoute(to)} onFocus={() => preloadRoute(to)} onClick={() => setMenuOpen(false)}>
               <Icon /><span>{label}</span>
             </NavLink>
           ))}
-          {(!assignedRoles.length || assignedRoles.some((role) => ["superadmin", "owner", "manager", "members_manager"].includes(role))) && <NavLink to="/configuracion/agente" state={{ settingsFrom: `${location.pathname}${location.search}${location.hash}` }} onClick={() => setMenuOpen(false)}><MessageSquareText /><span>Agente de Whatsapp</span></NavLink>}
+          {access.admin && <NavLink to="/configuracion/agente" state={{ settingsFrom: `${location.pathname}${location.search}${location.hash}` }} onClick={() => setMenuOpen(false)}><MessageSquareText /><span>Agente de Whatsapp</span></NavLink>}
         </nav>
         <div className="sidebar-footer">
-          {(!assignedRoles.length || assignedRoles.some((role) => ["superadmin", "owner", "manager", "members_manager", "menu_manager"].includes(role))) && <NavLink className="settings-launch-button" to="/configuracion/general" state={{ settingsFrom: `${location.pathname}${location.search}${location.hash}` }} onClick={() => setMenuOpen(false)}><Settings /><span>Configuración</span></NavLink>}
+          {routes.settings && <NavLink className="settings-launch-button" to={routes.settings} state={{ settingsFrom: `${location.pathname}${location.search}${location.hash}` }} onClick={() => setMenuOpen(false)}><Settings /><span>Configuración</span></NavLink>}
           <div className="user-chip"><span>{user?.email?.slice(0, 1).toUpperCase()}</span><div><strong>{user?.email}</strong><small>Sesión segura</small></div></div>
           <button className="logout-button" onClick={() => void signOut()}><LogOut /> Salir</button>
         </div>
@@ -114,14 +113,14 @@ export function Shell({ children }: { children: ReactNode }) {
             <div><strong>{context?.business.name || "Restaurante"}</strong><small>{branch?.name || "Sucursal"}</small></div>
           </div>
           <div className="topbar-actions">
-            {branch && branch.id > 0 && user && context && context.business.id > 0 && context.business.modules?.pos && assignedRoles.some((role) => ["superadmin", "owner", "manager", "cashier", "waiter"].includes(role)) && <OrderVoiceAlerts key={`${user.id}:${context.business.id}:${branch.id}`} businessId={context.business.id} branchId={branch.id} />}
+            {branch && branch.id > 0 && user && context && context.business.id > 0 && context.business.modules?.pos && access.orders && <OrderVoiceAlerts key={`${user.id}:${context.business.id}:${branch.id}`} businessId={context.business.id} branchId={branch.id} />}
             <div className="topbar-product"><LayoutDashboard /><span>Operación en línea</span></div>
             {installation.status !== "installed" && <NavLink className="install-app-link" to="/descargar-app"><span>Instalar app</span><Download aria-hidden="true" /></NavLink>}
           </div>
         </header>
         <main className="main-content">{children}</main>
       </div>
-      {branch && user && <PrintNotifications key={`${user.id}:${context?.business.id}:${branch.id}`} branchId={branch.id} businessId={context?.business.id} automatic={assignedRoles.some((role) => ["superadmin", "owner", "manager", "cashier", "waiter"].includes(role))} />}
+      {routes.orders && access.tables && branch && user && <PrintNotifications key={`${user.id}:${context?.business.id}:${branch.id}`} branchId={branch.id} businessId={context?.business.id} automatic={access.orders} />}
     </div>
   );
 }

@@ -13,9 +13,9 @@ vi.mock("../lib/auth", () => ({
 
 import { LoginPage } from "./Login";
 
-function renderLogin() {
+function renderLogin(state?: { email?: string; businessId?: number }) {
   return render(
-    <MemoryRouter initialEntries={["/login"]}>
+    <MemoryRouter initialEntries={[{ pathname: "/login", state }]}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/" element={<h1>POS abierto</h1>} />
@@ -50,5 +50,18 @@ describe("restaurant login", () => {
 
     await waitFor(() => expect(authMock.signIn).toHaveBeenCalledWith("owner@pizza.test", "secret"));
     expect(await screen.findByRole("heading", { name: "POS abierto" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["EQUIPO@pizza.test", 42],
+    ["otro@pizza.test", undefined],
+  ] as const)("applies the verified invitation only to the matching email %s", async (email, expectedBusiness) => {
+    renderLogin({ email: "equipo@pizza.test", businessId: 42 });
+    expect(screen.getByLabelText("Usuario")).toHaveValue("equipo@pizza.test");
+    fireEvent.change(screen.getByLabelText("Usuario"), { target: { value: email } });
+    fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "secret" } });
+    fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
+    await screen.findByRole("heading", { name: "POS abierto" });
+    expect(authMock.signIn.mock.calls).toEqual([expectedBusiness ? [email, "secret", expectedBusiness] : [email, "secret"]]);
   });
 });

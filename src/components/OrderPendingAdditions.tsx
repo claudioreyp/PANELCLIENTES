@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../lib/api";
+import { staffAccess } from "../lib/staff-access";
 import { useTenant } from "../lib/tenant";
 import type { OrderDetail, OrderPaymentRequest } from "../types";
 import { Money } from "./ui";
@@ -42,7 +43,7 @@ function DeclineAddition({ order, request, working, onSaved }: { order: OrderDet
 
 export function OrderPendingAdditions({ order, onSaved, working = false }: { order: OrderDetail; onSaved?: () => Promise<void>; working?: boolean }) {
   const { context } = useTenant();
-  const canResolve = [context?.role, ...(context?.roles || [])].some(role => ["superadmin", "owner", "manager", "cashier"].includes(role || ""));
+  const canResolve = staffAccess(context).cash;
   const additions = (order.payment_requests || []).filter(item => item.purpose === "addition" && [...pendingStatuses, "committed", "declined"].includes(item.status));
   if (!additions.length) return null;
   return <section className="order-detail-note" aria-label="Estado de productos adicionales">

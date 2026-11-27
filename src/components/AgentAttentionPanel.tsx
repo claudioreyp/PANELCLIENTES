@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, X } from "lucide-react";
 import { api, ApiError, privateImage } from "../lib/api";
+import { staffAccess, hasStaffRole } from "../lib/staff-access";
 import { useTenant } from "../lib/tenant";
 import { useAuth } from "../lib/auth";
 import { useQuery, useQuerySession } from "../lib/query-session";
@@ -15,7 +16,6 @@ import type { AgentAttention, Order } from "../types";
 import "./agent-attention.css";
 
 const labels = { pending: "Pendiente", acknowledged: "Revisada · seguimiento pendiente", resolved: "Resuelta" };
-const financeRoles = ["owner", "manager", "cashier", "superadmin"];
 const paymentMethodLabel = (value: unknown) => value === "yape" ? "Yape" : value === "cash" ? "Efectivo" : null;
 const titles: Record<string, string> = {
   financial_review: "Revisión de pago", late_payment_receipt: "Comprobante por revisar",
@@ -171,9 +171,9 @@ export function AgentAttentionPanel({ orderId, onOpenOrder }: { orderId?: number
   const sharedCache = useQuerySession();
   const [localCache] = useState(() => new QueryCache());
   const cache = sharedCache || localCache;
-  const roles = [context?.role, ...(context?.roles || [])];
-  const mayFinance = roles.some(role => financeRoles.includes(role || ""));
-  const mayOperate = mayFinance || roles.includes("dispatcher");
+  const mayFinance = staffAccess(context).cash;
+  const dispatcher = hasStaffRole(context, "dispatcher");
+  const mayOperate = mayFinance || dispatcher;
   const enabled = Boolean(branch && mayOperate);
   const query = useQuery<AttentionRow[]>(["agent-attention", context?.business.id, branch?.id, orderId ?? "open"], async () => {
     const records = await api<AgentAttention[]>(`/agent-attention?branch_id=${branch!.id}&status=${orderId ? "all" : "open"}${orderId ? `&order_id=${orderId}` : ""}`);
@@ -216,6 +216,6 @@ export function AgentAttentionPanel({ orderId, onOpenOrder }: { orderId?: number
     </div>
     {!rows.length && previousCount > 0 && <p className="agent-attention-empty">No hay avisos nuevos. Puedes consultar los anteriores.</p>}
     {query.error && <div role="alert"><p>No se pudieron actualizar las incidencias. {query.error}</p><button type="button" className="button button-secondary" onClick={() => void query.refresh()}>Reintentar incidencias</button></div>}
-    {rows.length > 0 && <AttentionEntries rows={rows} mayFinance={mayFinance} dispatcher={roles.includes("dispatcher")} keepResolved={Boolean(orderId)} onSaved={query.refresh} onResolved={onResolved} onOpenOrder={onOpenOrder} />}
+    {rows.length > 0 && <AttentionEntries rows={rows} mayFinance={mayFinance} dispatcher={dispatcher} keepResolved={Boolean(orderId)} onSaved={query.refresh} onResolved={onResolved} onOpenOrder={onOpenOrder} />}
   </section>;
 }

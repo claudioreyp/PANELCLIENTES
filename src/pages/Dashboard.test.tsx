@@ -6,7 +6,7 @@ import { DashboardPage } from "./Dashboard";
 
 const apiMock = vi.hoisted(() => vi.fn());
 const realtime = vi.hoisted(() => ({ callbacks: [] as (() => void)[] }));
-const tenant = vi.hoisted(() => ({ branch: { id: 1 }, context: { role: "owner" } }));
+const tenant = vi.hoisted(() => ({ branch: { id: 1 }, context: { role: "owner", business: { modules: { pos: true, inventory: true } } } }));
 vi.mock("../lib/api", () => ({ api: apiMock }));
 vi.mock("../lib/tenant", () => ({ useTenant: () => tenant }));
 vi.mock("../lib/hooks", async (original) => ({ ...await original<typeof import("../lib/hooks")>(), useBranchRealtime: (_id: number, callback: () => void) => { realtime.callbacks.push(callback); } }));
@@ -14,7 +14,7 @@ vi.mock("../lib/hooks", async (original) => ({ ...await original<typeof import("
 const catalog = { branch: { id: 1 }, categories: [], products: [], modifier_groups: [{ id: 1, name: "Salsas", minimum: 0, modifiers: [{ id: 1, name: "BBQ", active: true, available: false }] }], ingredients: [], promotions: [] };
 const report = { sales: 135, orders: 2, shipping: 10, average_ticket: 67.5, granularity: "hour", series: [{ key: "10:00", sales: 135, orders: 2, shipping: 10 }], weekdays: [], channels: [{ name: "Punto de venta", sales: 135, orders: 2 }], services: [], payment_methods: [], top_products: [], bottom_products: [] };
 const app = () => <StrictMode><MemoryRouter><DashboardPage /></MemoryRouter></StrictMode>;
-beforeEach(() => { apiMock.mockReset(); realtime.callbacks = []; tenant.branch = { id: 1 }; });
+beforeEach(() => { apiMock.mockReset(); realtime.callbacks = []; tenant.branch = { id: 1 }; tenant.context.role = "owner"; });
 afterEach(cleanup);
 
 describe("analytic home", () => {
@@ -73,4 +73,13 @@ describe("analytic home", () => {
     expect(screen.queryByText("67.50 S/")).not.toBeInTheDocument();
     expect(within(screen.getByRole("alert")).getByRole("button", { name: "Reintentar" })).toBeEnabled();
   });
+});
+
+it("shows only sales analytics to an analyst", async () => {
+  tenant.context.role = "sales_analyst";
+  apiMock.mockResolvedValue(report);
+  render(app());
+  expect(await screen.findByText("67.50 S/")).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Ver disponibilidad" })).toBeNull();
+  expect(apiMock.mock.calls.every(([path]) => String(path).startsWith("/reports/dashboard?"))).toBe(true);
 });

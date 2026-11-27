@@ -249,6 +249,8 @@ export function SettingsConfirmDialog({
   title,
   detail,
   confirmLabel,
+  cancelLabel = "Seguir editando",
+  error,
   confirmationValue,
   expectedConfirmation,
   danger = false,
@@ -260,6 +262,8 @@ export function SettingsConfirmDialog({
   title: string;
   detail: string;
   confirmLabel: string;
+  cancelLabel?: string;
+  error?: string | null;
   confirmationValue?: string;
   expectedConfirmation?: string;
   danger?: boolean;
@@ -277,8 +281,9 @@ export function SettingsConfirmDialog({
       <div className="settings-confirm-backdrop" role="presentation">
         <section ref={surfaceRef} className="settings-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
           <h2 id={titleId}>{title}</h2><p>{detail}</p>
+          {error && <SettingsFeedback error={error} />}
           {expectedConfirmation && <label>Escribe <strong>{expectedConfirmation}</strong> para confirmar<input data-dialog-initial-focus value={typed} onChange={(event) => setTyped(event.target.value)} /></label>}
-          <footer>{extraAction}<button className="button button-secondary" type="button" disabled={busy} onClick={onCancel}>Seguir editando</button><button className={`button ${danger ? "button-danger" : "button-primary"}`} type="button" disabled={!canConfirm || busy} onClick={onConfirm}>{busy ? "Procesando..." : confirmLabel}</button></footer>
+          <footer>{extraAction}<button className="button button-secondary" type="button" disabled={busy} onClick={onCancel}>{cancelLabel}</button><button className={`button ${danger ? "button-danger" : "button-primary"}`} type="button" disabled={!canConfirm || busy} onClick={onConfirm}>{busy ? "Procesando..." : confirmLabel}</button></footer>
         </section>
       </div>
     </DialogPortal>

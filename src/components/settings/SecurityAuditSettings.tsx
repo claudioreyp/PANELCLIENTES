@@ -6,6 +6,8 @@ import { useBranchRealtime } from "../../lib/hooks";
 import { positiveRouteId } from "../../lib/audit-navigation";
 import { formatPosDate } from "../../lib/pos-dates";
 import { auditActorName } from "../../lib/settings";
+import { posRoutes } from "../../lib/staff-access";
+import type { RestaurantContext } from "../../types";
 import { useTenant } from "../../lib/tenant";
 import type { PagedSettings, SecurityAuditDetail, SecurityAuditEntry, SecurityAuditField } from "../../types/settings";
 import { ErrorState, LoadingState, Modal } from "../ui";
@@ -77,10 +79,12 @@ function AuditFields({ fields }: { fields: SecurityAuditField[] }) {
   return fields.length > 0 && <dl className="security-audit-fields">{fields.map((field, index) => <div key={`${field.label}:${index}`}><dt>{field.label}</dt><dd>{field.value ?? (field.label.toLowerCase().includes("motivo") ? "Motivo no registrado" : "Dato no registrado")}</dd></div>)}</dl>;
 }
 
-function targetPath(detail: SecurityAuditDetail, branchId: number) {
+function targetPath(detail: SecurityAuditDetail, branchId: number, context: RestaurantContext | null) {
   const target = detail.target;
   if (!target || target.branch_id !== branchId) return null;
-  if (target.kind === "order" && positiveRouteId(String(target.order_id))) return `/pedidos?order_id=${target.order_id}`;
+  const routes = posRoutes(context);
+  if (target.kind === "order") return routes.generalOrders && positiveRouteId(String(target.order_id)) ? `/pedidos?order_id=${target.order_id}` : null;
+  if (!routes.cash || (context?.cash_register_ids && !context.cash_register_ids.includes(Number(target.register_id)))) return null;
   if (target.kind === "cash_movement" && positiveRouteId(String(target.register_id)) && positiveRouteId(String(target.movement_id))) {
     return `/caja?tab=movements&register_id=${target.register_id}&movement_id=${target.movement_id}`;
   }
@@ -113,7 +117,8 @@ function AuditDetail({ id, branchId, returnTo, onClose }: { id: number; branchId
     }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, [id, branchId, reload, enabled]);
-  const path = data && targetPath(data, branchId);
+  const { context } = useTenant();
+  const path = data && targetPath(data, branchId, context);
   if (!enabled) return null;
   return <Modal title="Detalle de la acción" className="security-audit-detail" onClose={onClose}>
     {error && <div role="alert" className="security-audit-feedback">{data && <span>Conservamos el último detalle confirmado.</span>}<ErrorState message={error} onRetry={() => setReload((value) => value + 1)} /></div>}

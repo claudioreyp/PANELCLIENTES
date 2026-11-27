@@ -1,12 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { ArrowRight, LockKeyhole, Sparkles } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 
 export function LoginPage() {
   const { signIn, signInDev, canUseDevMode } = useAuth();
   const navigate = useNavigate();
-  const [email, setEmail] = useState("");
+  const state = useLocation().state;
+  const previousEmail: unknown = state?.email;
+  const [email, setEmail] = useState(typeof previousEmail === "string" ? previousEmail : "");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -16,7 +18,13 @@ export function LoginPage() {
     setLoading(true);
     setError(null);
     try {
-      await signIn(email, password);
+      const businessId: unknown = state?.businessId;
+      if (typeof previousEmail === "string" && previousEmail.trim().toLowerCase() === email.trim().toLowerCase()
+        && typeof businessId === "number" && Number.isSafeInteger(businessId) && businessId > 0) {
+        await signIn(email, password, businessId);
+      } else {
+        await signIn(email, password);
+      }
       navigate("/", { replace: true });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "No se pudo iniciar sesión");
@@ -50,6 +58,8 @@ export function LoginPage() {
           <label>Contraseña<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required autoComplete="current-password" /></label>
           {error && <div className="form-error">{error}</div>}
           <button className="button button-primary button-large" disabled={loading}>{loading ? "Ingresando..." : "Entrar"}<ArrowRight /></button>
+          <Link className="password-recovery-link login-recovery-link" to="/recuperar-contrasena" state={{ email }}>¿Olvidaste tu contraseña?</Link>
+          <Link className="password-recovery-link" to="/invitacion?personal=1">Confirmar mi correo con un código</Link>
           {canUseDevMode && <button type="button" className="button button-ghost" onClick={enterDevMode}><LockKeyhole /> Entrar al entorno local</button>}
           <small className="security-note">Tu contraseña se valida de forma segura con Supabase Auth y no se guarda en el POS.</small>
         </form>

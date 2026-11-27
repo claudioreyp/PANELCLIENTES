@@ -33,7 +33,7 @@ export type Branch = {
   active: boolean;
 };
 
-export type RestaurantContext = { business: Business; branches: Branch[]; role?: string; roles?: string[] };
+export type RestaurantContext = { business: Business; branches: Branch[]; role?: string; roles?: string[]; branch_ids?: number[] | null; cash_register_ids?: number[] | null };
 export type Category = { id: number; name: string; color: string; sort_order: number; active: boolean };
 export type ProductVariant = { id: number; name: string; price_delta: number; active: boolean; available?: boolean };
 export type ProductServiceChannel =
@@ -193,6 +193,7 @@ export type Order = {
   version: number;
   submitted_at?: string | null;
   sent_to_kitchen_at?: string | null;
+  checkout_register_id?: number | null;
   checkout_started_at?: string | null;
   table_released_at?: string | null;
   closed_at?: string | null;
@@ -203,6 +204,8 @@ export type Order = {
 };
 
 export type OrderWorkspaceItem = {
+  checkout_register_id?: number | null;
+  table_released_at?: string | null;
   overpayment_amount?: number;
   id: number;
   number: string;

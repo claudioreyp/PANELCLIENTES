@@ -735,7 +735,7 @@ function CashWorkspaceContent() {
   const routeCutId = positiveRouteId(routeParams.get("cut_id"));
   const hasCutTarget = routeParams.has("cut_id");
   const hasMovementTarget = routeParams.has("movement_id") || (routeParams.has("register_id") && !hasCutTarget);
-  const invalidMovementTarget = hasMovementTarget && (!routeRegisterId || !routeMovementId);
+  const assignedIds = context?.cash_register_ids;
   const [activeTab, setActiveTab] = useState<CashTab>(() => routeParams.get("tab") === "movements" || hasMovementTarget ? "movements" : "cuts");
   const [registers, setRegisters] = useState<CashRegister[]>([]);
   const [selectedRegisterId, setSelectedRegisterId] = useState<number | null>(null);
@@ -783,19 +783,22 @@ function CashWorkspaceContent() {
     || null;
   const branchId = branch?.id;
   const primaryRegisterId = primaryRegister?.id;
-  const movementRegisterId = hasMovementTarget ? routeRegisterId : primaryRegisterId;
+  const loadingTargetRegister = Boolean(assignedIds && loadingRegisters);
+  const routeRegisterAllowed = !assignedIds || registers.some(register => register.id === routeRegisterId && assignedIds.includes(register.id));
+  const invalidMovementTarget = hasMovementTarget && (!routeRegisterId || !routeMovementId || (!loadingTargetRegister && !routeRegisterAllowed));
+  const movementRegisterId = hasMovementTarget ? (loadingTargetRegister ? null : routeRegisterId) : primaryRegisterId;
   const movementScope = `${branchId}:${movementRegisterId}:${routeMovementId}:${movementPeriod}:${movementPage}`;
   const [loadedMovementScope, setLoadedMovementScope] = useState("");
   const timezone = context?.business.timezone || "America/Lima";
 
   useEffect(() => {
     setCutTargetError(null);
-    if (!hasCutTarget || !branchId) return;
+    if (!hasCutTarget || !branchId || loadingTargetRegister) return;
     let current = true;
     setActiveTab("cuts");
     setDetail(null);
     setLoadingDetailId(null);
-    if (!routeCutId || !routeRegisterId) {
+    if (!routeCutId || !routeRegisterId || !routeRegisterAllowed) {
       setCutTargetError("El enlace no identifica un corte y una caja válidos.");
       return;
     }
@@ -809,7 +812,7 @@ function CashWorkspaceContent() {
     }).catch((caught) => { if (current) setCutTargetError(cashErrorMessage(caught)); })
       .finally(() => { if (current) setLoadingDetailId(null); });
     return () => { current = false; };
-  }, [branchId, hasCutTarget, routeCutId, routeRegisterId, reloadToken]);
+  }, [branchId, hasCutTarget, routeCutId, routeRegisterId, routeRegisterAllowed, loadingTargetRegister, reloadToken]);
 
   useEffect(() => {
     setLatestCut(null);
@@ -834,8 +837,9 @@ function CashWorkspaceContent() {
     api<CashRegister[]>(`/cash/registers?branch_id=${branchId}`)
       .then((data) => {
         if (cancelled) return;
-        setRegisters(data);
-        if (!data.some((register) => register.active)) setLoadingCuts(false);
+        const allowed = data.filter(register => !assignedIds || assignedIds.includes(register.id));
+        setRegisters(allowed);
+        if (!allowed.some((register) => register.active)) setLoadingCuts(false);
         setLoadError(null);
       })
       .catch((caught) => {
@@ -845,7 +849,7 @@ function CashWorkspaceContent() {
         if (!cancelled) setLoadingRegisters(false);
       });
     return () => { cancelled = true; };
-  }, [branchId, reloadToken]);
+  }, [branchId, reloadToken, assignedIds]);
 
   useEffect(() => {
     if (!primaryRegisterId) {
@@ -1157,5 +1161,5 @@ function CashWorkspaceContent() {
 
 export function CashWorkspace() {
   const { branch, context } = useTenant();
-  return <CashWorkspaceContent key={JSON.stringify([context?.business.id, branch?.id, context?.role, context?.roles])} />;
+  return <CashWorkspaceContent key={JSON.stringify([context?.business.id, branch?.id, context?.role, context?.roles, context?.cash_register_ids])} />;
 }

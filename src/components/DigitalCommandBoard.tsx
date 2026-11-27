@@ -29,6 +29,7 @@ type TimerTone = "normal" | "warning" | "critical";
 
 export type DigitalCommandBoardProps = {
   branchId?: number;
+  canPrepare?: boolean;
   pollIntervalMs?: number;
   className?: string;
 };
@@ -134,7 +135,7 @@ export function CommandCard({
   now: number;
   pending: boolean;
   blocked?: boolean;
-  onAction: (ticket: KitchenTicket) => void;
+  onAction?: (ticket: KitchenTicket) => void;
 }) {
   const timerEnd = view === "history" && ticket.ready_at
     ? parsePosDate(ticket.ready_at).getTime()
@@ -183,7 +184,7 @@ export function CommandCard({
         <OrderBreakdown lines={commandBreakdown(ticket)} showPrices={false} />
       </div>
 
-      <button
+      {onAction && <button
         className={view === "active" ? "button button-primary command-card-action" : "button button-secondary command-card-action"}
         type="button"
         data-command-action
@@ -192,7 +193,7 @@ export function CommandCard({
       >
         {view === "history" && <RotateCcw aria-hidden="true" />}
         {pending ? "Guardando..." : view === "active" ? "Completar comanda" : "Devolver a preparación"}
-      </button>
+      </button>}
     </article>
   );
 }
@@ -203,6 +204,7 @@ export function DigitalCommandBoard(props: DigitalCommandBoardProps) {
 
 function BranchCommandBoard({
   branchId,
+  canPrepare = true,
   pollIntervalMs = 8000,
   className = "",
 }: DigitalCommandBoardProps) {
@@ -411,7 +413,7 @@ function BranchCommandBoard({
                 now={now}
                 pending={pendingTicket === ticket.id}
                 blocked={pendingTicket !== null}
-                onAction={(selected) => void runAction(selected)}
+                onAction={canPrepare ? selected => void runAction(selected) : undefined}
               />
             ))}
           </div>

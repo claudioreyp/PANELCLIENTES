@@ -14,6 +14,7 @@ import {
   uploadSettingsMedia,
   type GooglePlaceSuggestion,
 } from "../../lib/settings";
+import { staffAccess } from "../../lib/staff-access";
 import { useTenant } from "../../lib/tenant";
 import type { BranchProfileSettings, BusinessSettings } from "../../types/settings";
 import {
@@ -277,10 +278,10 @@ export function BranchSettings() {
       <BranchMediaCard title="Logotipo de la tienda" kind="logo" currentUrl={resource.data.logo_url} enabled={resource.available} disabled={!resource.available || resource.saving || mediaBusy} onUpload={upload} onRemove={() => removeMedia("logo")} onDiscard={() => mediaContext.current.attempts.clear()} />
       <BranchMediaCard title="Portada de la tienda" kind="cover" currentUrl={resource.data.cover_url} enabled={resource.available} disabled={!resource.available || resource.saving || mediaBusy} onUpload={upload} onRemove={() => removeMedia("cover")} onDiscard={() => mediaContext.current.attempts.clear()} />
       {locationOpen && <LocationPicker enabled={resource.available} value={validMapPoint(resource.data) ? mapPoint(resource.data.latitude, resource.data.longitude) : null} onCancel={() => setLocationOpen(false)} onSelect={(point) => { resource.setData((current) => ({ ...current, ...point, google_place_id: "" })); setLocationOpen(false); }} />}
-      <div className="settings-danger-zone">
+      {staffAccess(context).admin && <div className="settings-danger-zone">
         <div><Building2 /><span><strong>Archivar sucursal</strong><small>Conserva pedidos, ventas y auditoría. Se bloqueará si existen operaciones activas.</small></span></div>
         <button className="button button-danger" type="button" disabled={!resource.available} onClick={() => setArchiveOpen(true)}><Trash2 />Archivar sucursal</button>
-      </div>
+      </div>}
       {archiveOpen && <SettingsConfirmDialog title="Archivar sucursal" detail="Esta sucursal dejará de aceptar pedidos, pero todo su historial permanecerá disponible." confirmLabel="Archivar sucursal" expectedConfirmation={resource.data.alias} danger busy={archiveBusy} onCancel={() => setArchiveOpen(false)} onConfirm={() => void archiveBranch()} />}
     </div>
   );

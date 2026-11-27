@@ -1,0 +1,24 @@
+.member-filters { display: flex; gap: .45rem; margin: 1rem 0 .65rem; }
+.member-filters [aria-pressed="true"] { color: #16663d; border-color: #258352; background: #f3faf5; }
+.member-email-pending { display: inline-block; margin: .25rem; padding: .15rem .45rem; border-radius: .3rem; color: #735100; background: #fff2c5; }
+.member-role-groups { border: 1px solid #d9dfda; border-radius: 8px; overflow: hidden; }
+.member-role-group + .member-role-group { border-top: 1px solid #e2e6e3; }
+.member-role-group > button { display: flex; gap: .5rem; align-items: center; text-align: start; width: 100%; min-height: 44px; padding: .65rem .8rem; background: white; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.member-role-group > button:hover { background: #f4f7f5; }
+.member-role-group > button:focus-visible { outline: 2px solid #258352; outline-offset: -2px; }
+.member-role-group > button small { margin-inline-start: auto; color: #59665f; font-size: .78rem; }
+.member-role-group > button svg { width: 1rem; height: 1rem; flex-shrink: 0; transform: rotate(-90deg); }
+.member-role-group > button[aria-expanded="true"] svg { transform: none; }
+.member-role-options { padding: 0 .85rem .6rem; }
+.member-role-options label span { gap: .15rem; }
+.member-role-options label small, .member-registers small, .member-form > small { color: #58645d; line-height: 1.45; }
+.member-role-options input, .member-registers input { flex-shrink: 0; }
+.member-form .member-legacy-roles { margin-top: .75rem; }
+.member-email-note { margin: 0; padding: .7rem .85rem; background: #fff5e8; border-radius: .45rem; }
+.member-password { position: relative; display: block; }
+.member-password input { padding-right: 3rem; width: 100%; }
+.member-password button { position: absolute; inset: 0 0 0 auto; width: 44px; border: 0; background: none; color: #526259; cursor: pointer; }
+.member-password svg { width: 1.15rem; vertical-align: middle; }
+.member-registers > div { margin-bottom: .75rem; }
+.member-registers > div > strong, .member-registers > div > small { display: block; font-size: .875rem; }
+.settings-drawer:has(.member-form) { width: min(500px, 100%); }

@@ -36,6 +36,7 @@ function renderWorkspace(initialEntry: string | { pathname: string; state?: unkn
 
 describe("SettingsWorkspace", () => {
   beforeEach(() => {
+    tenantMock.context.role = "owner";
     tenantMock.branch.id = 7;
     tenantMock.branch.name = "Sucursal principal";
     tenantMock.context.business.id = 3;
@@ -196,4 +197,14 @@ describe("SettingsWorkspace", () => {
     expect(apiMock).toHaveBeenCalledWith("/cash/registers?branch_id=8");
     expect(apiMock.mock.calls.filter(([, options]) => options?.method)).toHaveLength(0);
   });
+  it("keeps branch managers within their branch settings on an unauthorized direct URL", async () => {
+    tenantMock.context.role = "branch_manager";
+    apiMock.mockResolvedValue({ id: 7, alias: "Principal", address: "", active: true, version: 1 });
+    renderWorkspace("/configuracion/general");
+    await waitFor(() => expect(screen.getByLabelText("ruta actual")).toHaveTextContent("/configuracion/sucursal"));
+    expect(screen.queryByRole("button", { name: "Archivar sucursal" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Miembros y permisos" })).toBeNull();
+    expect(apiMock.mock.calls.some(([path]) => path === "/settings/business")).toBe(false);
+  });
+
 });

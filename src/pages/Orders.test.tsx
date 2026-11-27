@@ -7,7 +7,7 @@ import { useBranchRealtime } from "../lib/hooks";
 import type { OrderDetail, RestaurantTable } from "../types";
 import { OrdersPage } from "./Orders";
 
-const tenant = vi.hoisted(() => ({ branch: { id: 1 } as { id: number; accepted_payment_methods?: string[] }, context: { role: "owner", business: { timezone: "America/Lima" } } }));
+const tenant = vi.hoisted(() => ({ branch: { id: 1 } as { id: number; accepted_payment_methods?: string[] }, context: { role: "owner", cash_register_ids: null as number[] | null, business: { modules: { pos: true, kds: true, tables: true, cash: true }, timezone: "America/Lima" } } }));
 vi.mock("../lib/tenant", () => ({ useTenant: () => tenant }));
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), api: vi.fn() }));
 vi.mock("../lib/hooks", async (original) => ({ ...await original<typeof import("../lib/hooks")>(), useBranchRealtime: vi.fn() }));
@@ -19,7 +19,7 @@ function mockReads({ available = false, detail = (id: number) => order(id / 700)
   return async (path: string) => {
     const url = new URL(path, "http://test.invalid");
     const branchId = Number(url.searchParams.get("branch_id") || tenant.branch.id);
-    if (url.pathname === "/agent-attention") return [];
+    if (["/agent-attention", "/cash/registers", "/cash/sessions"].includes(url.pathname)) return [];
     if (url.pathname === "/orders/workspace") return { period: url.searchParams.get("period"), view: url.searchParams.get("view"), items: [], total: 0, review_count: 0, page: 1, page_size: 12 };
     if (url.pathname === "/catalog") return { branch: { id: branchId }, categories: [], products: [], modifier_groups: [], ingredients: [], promotions: [] };
     if (url.pathname === "/areas") return [{ id: branchId * 10, branch_id: branchId, name: `Sala ${branchId}`, sort_order: 0 }];
@@ -59,7 +59,7 @@ async function reopenAccount() {
   fireEvent.click(screen.getByRole("button", { name: "Acciones de la mesa" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Reabrir mesa" }));
 }
-beforeEach(() => { tenant.branch = { id: 1 }; });
+beforeEach(() => { tenant.branch = { id: 1 }; tenant.context.role = "owner"; tenant.context.cash_register_ids = null; });
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
 
 describe("order detail actions and dismissal", () => {
@@ -422,7 +422,9 @@ describe("table payment from the orders panel", () => {
   async function selectYapeAndPay() {
     const dialog = await screen.findByRole("dialog", { name: "Cobrar al cliente" });
     fireEvent.click(within(dialog).getByRole("radio", { name: /^Yape/ }));
-    fireEvent.click(within(dialog).getByRole("button", { name: /^Cobrar / }));
+    const pay = within(dialog).getByRole("button", { name: /^Cobrar / });
+    await waitFor(() => expect(pay).toBeEnabled());
+    fireEvent.click(pay);
   }
 
   it.each(["wrapped", "flat"])("recognizes a table order from Panel de pedidos and uses the confirmed %s checkout version", async (format) => {
@@ -678,5 +680,49 @@ describe("table payment from the orders panel", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("staff order panels", () => {
+  it("opens kitchen directly and ignores a commercial order deep link", async () => {
+    tenant.context.role = "kitchen";
+    vi.mocked(api).mockResolvedValue({ items: [], total: 0, active_count: 0, page: 1, page_size: 12 });
+    render(<MemoryRouter initialEntries={["/pedidos?order_id=700"]}><OrdersPage /></MemoryRouter>);
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    expect(screen.getByRole("tab", { name: "Comandas digitales" })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(vi.mocked(api).mock.calls.length).toBeGreaterThan(0));
+    expect(vi.mocked(api).mock.calls.every(([path]) => path.startsWith("/kitchen/commands?"))).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("allows a waiter to send a table bill to an assigned register without opening any financial endpoint", async () => {
+    tenant.context.role = "waiter";
+    tenant.context.cash_register_ids = [5, 7];
+    let saved = order(1);
+    const reads = mockReads({ detail: () => saved });
+    vi.mocked(api).mockImplementation(async (path, options) => {
+      if (path === "/cash/registers?branch_id=1") return [{ id: 5, name: "Terraza" }, { id: 7, name: "Principal" }, { id: 99, name: "Otra" }];
+      if (path === "/orders/700/table-checkout/start") {
+        expect(JSON.parse(String(options?.body))).toEqual({ expected_version: 1, register_id: 7 });
+        saved = { ...saved, version: 2, checkout_started_at: "2026-11-20T12:20:00Z", checkout_register_id: 7 };
+        return { order: saved };
+      }
+      return reads(path);
+    });
+    render(<MemoryRouter initialEntries={["/pedidos?order_id=999"]}><OrdersPage /></MemoryRouter>);
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    await openAccount();
+    fireEvent.click(screen.getByRole("button", { name: "Enviar cuenta a caja" }));
+    const choose = await screen.findByRole("dialog", { name: "Enviar cuenta a caja" });
+    const select = await within(choose).findByLabelText("Caja asignada");
+    expect(within(select).queryByRole("option", { name: "Otra" })).toBeNull();
+    expect(within(choose).getByRole("button", { name: "Enviar cuenta" })).toBeDisabled();
+    fireEvent.change(select, { target: { value: "7" } });
+    fireEvent.click(within(choose).getByRole("button", { name: "Enviar cuenta" }));
+    expect(await screen.findByRole("button", { name: "Cuenta enviada a caja" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /cobrar/i })).toBeNull();
+    const paths = vi.mocked(api).mock.calls.map(([path]) => path);
+    expect(paths).not.toContain("/orders/999/detail");
+    expect(paths.some(path => /payments|checkout\/pay|cash\/sessions|cash\/cuts|agent-attention|orders\/workspace/.test(path))).toBe(false);
   });
 });

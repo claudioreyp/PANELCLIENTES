@@ -65,6 +65,11 @@ function Probe() {
   );
 }
 
+function BranchProbe() {
+  const { branch, context } = useTenant();
+  return <><Probe /><output>{branch?.name || "Sin sucursal"} ({context?.branches.length ?? 0})</output></>;
+}
+
 function ZoneProbe() {
   const session = useTableZoneSession();
   const [, setRevision] = useState(0);
@@ -110,6 +115,19 @@ describe("TenantProvider", () => {
     });
 
     expect(apiMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops the saved branch when assignments change and clears an empty scope", async () => {
+    const branches = [...context.branches, { ...context.branches[0], id: 2, name: "Sucursal norte" }];
+    localStorage.setItem("impulsa.branchId", "1");
+    apiMock.mockResolvedValueOnce({ ...context, branches, branch_ids: [2] })
+      .mockResolvedValueOnce({ ...context, branches, branch_ids: [] });
+    render(<TenantProvider><BranchProbe /></TenantProvider>);
+    expect(await screen.findByText("Sucursal norte (1)")).toBeVisible();
+    expect(localStorage.getItem("impulsa.branchId")).toBe("2");
+    fireEvent.click(screen.getByRole("button", { name: "Actualizar acceso" }));
+    expect(await screen.findByText("Sin sucursal (0)")).toBeVisible();
+    expect(localStorage.getItem("impulsa.branchId")).toBeNull();
   });
 
   it("stops repeated access invalidations, clears private context and permits explicit recovery", async () => {

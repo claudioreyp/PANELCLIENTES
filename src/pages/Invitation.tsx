@@ -1,7 +1,7 @@
 import { CheckCircle2, KeyRound, LoaderCircle, ShieldCheck } from "lucide-react";
-import { useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { api } from "../lib/api";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { api, publicApi } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { persistInvitationScope } from "../lib/invitation";
 import { supabase } from "../lib/supabase";
@@ -15,6 +15,76 @@ type AcceptedInvitation = {
 
 export function InvitationPage() {
   const [params] = useSearchParams();
+  const [staffToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("staff_token") || "");
+  if (staffToken || !params.has("token")) return <StaffConfirmation token={staffToken} />;
+  return <LegacyInvitation />;
+}
+
+function StaffConfirmation({ token }: { token: string }) {
+  const { user, signOut } = useAuth();
+  const navigate = useNavigate();
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [existing, setExisting] = useState(false);
+  const [businessId, setBusinessId] = useState<number>();
+  const pending = useRef(false);
+  useEffect(() => {
+    if (token) window.history.replaceState(window.history.state, "", window.location.pathname);
+  }, [token]);
+
+  async function confirm(event: FormEvent) {
+    event.preventDefault();
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true); setError("");
+    try {
+      const response = await publicApi<{ status: string; existing_account?: boolean; business_id: number; email: string }>("/staff-invitations/confirm", {
+        method: "POST", credentials: "omit", cache: "no-store",
+        body: JSON.stringify(token ? { token } : { email: email.trim().toLowerCase(), code }),
+      });
+      if (response.status !== "confirmed") throw new Error("No se pudo confirmar el correo.");
+      setEmail(response.email || email); setBusinessId(response.business_id);
+      setExisting(Boolean(response.existing_account)); setConfirmed(true); setCode("");
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "No se pudo confirmar tu correo. Vuelve a intentarlo."); }
+    finally { pending.current = false; setBusy(false); }
+  }
+
+  async function switchAccount() {
+    setBusy(true); setError("");
+    try {
+      await signOut("local");
+      navigate("/login", { replace: true, state: { email, businessId } });
+    } catch {
+      setError("No se pudo cerrar la sesión actual. Vuelve a intentarlo.");
+    } finally { setBusy(false); }
+  }
+
+  return <main className="invite-page"><section className="invite-card">
+    <img src="/brand/escalar-wordmark-v1.png" alt="Escalar AI POS" width={162} height={54} />
+    <h1>{confirmed ? "Correo confirmado" : "Confirma tu correo"}</h1>
+    {confirmed ? <><p>{existing ? "Ya puedes entrar con tu contraseña habitual." : "Ya puedes entrar con la contraseña que te dio el encargado."}</p>
+      {user ? <>
+        <p>Hay una sesión abierta en este dispositivo.</p>
+        {error && <p role="alert" className="form-error">{error}</p>}
+        <button className="button button-primary button-large" disabled={busy} onClick={() => void switchAccount()}>Cerrar sesión e ingresar con mi correo</button>
+      </> : <Link className="button button-primary button-large" to="/login" state={{ email, businessId }}>Iniciar sesión</Link>}</>
+      : <form className="form-stack" onSubmit={confirm}>
+        {token ? <p>Confirma que este correo es tuyo para activar tu acceso al restaurante.</p> : <>
+          <p>Ingresa el correo y el código de seis dígitos de tu invitación a Escalar AI POS.</p>
+          <label>Correo electrónico<input type="email" required autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} /></label>
+          <label>Código de confirmación<input inputMode="numeric" pattern="[0-9]{6}" autoComplete="one-time-code" maxLength={6} required value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ""))} /></label>
+        </>}
+        {error && <p role="alert" className="form-error">{error}</p>}
+        <button className="button button-primary button-large" disabled={busy || (!token && (!email.trim() || code.length !== 6))}>{busy ? "Confirmando..." : "Confirmar correo"}</button>
+      </form>}
+  </section></main>;
+}
+
+function LegacyInvitation() {
+  const [params] = useSearchParams();
   const token = params.get("token") || "";
   const { user, loading: authLoading } = useAuth();
   const [password, setPassword] = useState("");
@@ -22,6 +92,7 @@ export function InvitationPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [accepted, setAccepted] = useState<AcceptedInvitation | null>(null);
+  const verified = useRef<{ token: string; userId: string; invitation: AcceptedInvitation } | null>(null);
 
   async function accept(event: FormEvent) {
     event.preventDefault();
@@ -32,14 +103,19 @@ export function InvitationPage() {
     if (!user) return setError("La sesión de invitación expiró. Solicita una invitación nueva.");
     setSubmitting(true);
     try {
-      if (supabase) {
-        const { error: passwordError } = await supabase.auth.updateUser({ password });
-        if (passwordError) throw passwordError;
+      if (!supabase) throw new Error("No se pudo verificar la sesión. Abre otra vez la invitación.");
+      // Confirm the invitation belongs to this identity before setting its password.
+      if (verified.current?.userId !== user.id || verified.current.token !== token) {
+        const invitation = await api<AcceptedInvitation>("/invitations/accept", {
+          method: "POST", body: JSON.stringify({ token }),
+        });
+        verified.current = { token, userId: user.id, invitation };
       }
-      const result = await api<AcceptedInvitation>("/invitations/accept", {
-        method: "POST",
-        body: JSON.stringify({ token }),
-      });
+      const identity = await supabase.auth.getUser();
+      if (identity.error || identity.data.user?.id !== user.id) throw new Error("La sesión cambió. Vuelve a abrir la invitación.");
+      const { error: passwordError } = await supabase.auth.updateUser({ password });
+      if (passwordError) throw passwordError;
+      const result = verified.current.invitation;
       persistInvitationScope(localStorage, result);
       setAccepted(result);
     } catch (caught) {

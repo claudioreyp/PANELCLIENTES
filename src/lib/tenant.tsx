@@ -46,12 +46,15 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     try {
       const next = await api<RestaurantContext>("/context");
       if (version !== requestVersion.current) return;
-      setContext(next);
+      const allowedBranches = next.branch_ids;
+      const branches = allowedBranches ? next.branches.filter(item => allowedBranches.includes(item.id)) : next.branches;
+      setContext({ ...next, branches });
       localStorage.setItem("impulsa.businessId", String(next.business.id));
       const stored = Number(localStorage.getItem("impulsa.branchId"));
-      const selected = next.branches.find((item) => item.id === stored) || next.branches[0] || null;
+      const selected = branches.find((item) => item.id === stored) || branches[0] || null;
       setBranch(selected);
       if (selected) localStorage.setItem("impulsa.branchId", String(selected.id));
+      else localStorage.removeItem("impulsa.branchId");
       setError(null);
       setConnectionRetryAttempt(0);
     } catch (caught) {
@@ -141,7 +144,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
 
   return (
     <TenantContext.Provider value={{ context, branch, loading, error, selectBranch, refresh }}>
-      {user ? <TableZoneSessionProvider key={user.id}><QuerySessionProvider key={JSON.stringify([user.id, context?.business.id, branch?.id, context?.role, context?.roles])}>{children}</QuerySessionProvider></TableZoneSessionProvider> : children}
+      {user ? <TableZoneSessionProvider key={user.id}><QuerySessionProvider key={JSON.stringify([user.id, context?.business.id, branch?.id, context?.role, context?.roles, context?.branch_ids, context?.cash_register_ids])}>{children}</QuerySessionProvider></TableZoneSessionProvider> : children}
     </TenantContext.Provider>
   );
 }
