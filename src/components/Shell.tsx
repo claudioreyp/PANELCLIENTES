@@ -35,6 +35,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const sidebarId = useId();
   const { signOut, user } = useAuth();
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
   const { context, branch, selectBranch } = useTenant();
   const location = useLocation();
   const [menuLocation, setMenuLocation] = useState(location.key);
@@ -76,6 +78,18 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => media.removeEventListener("change", updateViewport);
   }, [sidebarRef]);
 
+  async function exitSession() {
+    setSigningOut(true);
+    setSignOutError("");
+    try {
+      await signOut();
+    } catch {
+      setSignOutError("No se pudo cerrar la sesión. Revisa tu conexión y vuelve a intentarlo.");
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
   return (
     <div className="app-shell">
       <aside ref={sidebarRef} id={sidebarId} className={`sidebar ${mobileMenuOpen ? "sidebar-open" : ""}`} inert={isMobile && !mobileMenuOpen} aria-hidden={isMobile && !mobileMenuOpen ? true : undefined} role={mobileMenuOpen ? "dialog" : undefined} aria-modal={mobileMenuOpen ? true : undefined} aria-label={mobileMenuOpen ? "Menú principal" : undefined} tabIndex={-1}>
@@ -101,7 +115,8 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="sidebar-footer">
           {routes.settings && <NavLink className="settings-launch-button" to={routes.settings} state={{ settingsFrom: `${location.pathname}${location.search}${location.hash}` }} onClick={() => setMenuOpen(false)}><Settings /><span>Configuración</span></NavLink>}
           <div className="user-chip"><span>{user?.email?.slice(0, 1).toUpperCase()}</span><div><strong>{user?.email}</strong><small>Sesión segura</small></div></div>
-          <button className="logout-button" onClick={() => void signOut()}><LogOut /> Salir</button>
+          {signOutError && <p className="form-error" role="alert">{signOutError}</p>}
+          <button className="logout-button" disabled={signingOut} onClick={() => void exitSession()}><LogOut /> {signingOut ? "Cerrando sesión..." : "Salir"}</button>
         </div>
       </aside>
       {mobileMenuOpen && <button className="sidebar-scrim" tabIndex={-1} onClick={() => setMenuOpen(false)} aria-label="Cerrar menú" />}

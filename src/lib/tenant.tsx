@@ -64,7 +64,11 @@ export function TenantProvider({ children }: { children: ReactNode }) {
         setBranch(null);
         setError(null);
         setConnectionRetryAttempt(0);
-        await signOutRef.current();
+        try {
+          await signOutRef.current();
+        } catch {
+          if (version === requestVersion.current) setError("No se pudo cerrar la sesión. Revisa tu conexión y vuelve a intentarlo.");
+        }
         return;
       }
       if (caught && typeof caught === "object" && "status" in caught && caught.status === 403) {

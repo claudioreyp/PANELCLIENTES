@@ -3,7 +3,7 @@ import { ArrowRight, LockKeyhole, Sparkles } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 
-export function LoginPage() {
+export function LoginPage({ deviceLinked = false }: { deviceLinked?: boolean }) {
   const { signIn, signInDev, canUseDevMode } = useAuth();
   const navigate = useNavigate();
   const state = useLocation().state;
@@ -53,13 +53,13 @@ export function LoginPage() {
         <form onSubmit={submit} className="login-form">
           <span className="eyebrow">Acceso de equipo</span>
           <h2>Bienvenido de vuelta</h2>
-          <p>Introduce el usuario y la contraseña que Escalar AI creó para tu restaurante.</p>
-          <label>Usuario<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="usuario@restaurante.pe" required autoComplete="username" /></label>
+          <p>Ingresa con tu correo electrónico y contraseña.</p>
+          <label>Correo electrónico<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="usuario@restaurante.pe" required autoComplete="username" /></label>
           <label>Contraseña<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required autoComplete="current-password" /></label>
           {error && <div className="form-error">{error}</div>}
           <button className="button button-primary button-large" disabled={loading}>{loading ? "Ingresando..." : "Entrar"}<ArrowRight /></button>
           <Link className="password-recovery-link login-recovery-link" to="/recuperar-contrasena" state={{ email }}>¿Olvidaste tu contraseña?</Link>
-          <Link className="password-recovery-link" to="/invitacion?personal=1">Confirmar mi correo con un código</Link>
+          {deviceLinked && <Link className="password-recovery-link" to="/acceso-pin">Volver al acceso por PIN</Link>}
           {canUseDevMode && <button type="button" className="button button-ghost" onClick={enterDevMode}><LockKeyhole /> Entrar al entorno local</button>}
           <small className="security-note">Tu contraseña se valida de forma segura con Supabase Auth y no se guarda en el POS.</small>
         </form>

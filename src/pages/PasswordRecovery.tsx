@@ -144,7 +144,7 @@ export function PasswordRecoveryPage() {
           {step === "code" && <button type="button" className="password-recovery-link" disabled={busy !== null} onClick={() => sendCode("resend")}>{busy === "resend" ? "Solicitando código…" : "Reenviar código"}</button>}
           <button type="button" className="password-recovery-link" disabled={busy !== null} onClick={restart}>{step === "code" ? "Cambiar correo" : "Volver a solicitar un código"}</button>
         </div>}
-        <Link className={step === "success" ? "button button-primary button-large" : "password-recovery-link"} to="/login" state={{ email }} replace={step === "success"}>
+        <Link className={step === "success" ? "button button-primary button-large" : "password-recovery-link"} to="/login?metodo=correo" state={{ email }} replace={step === "success"}>
           Volver a iniciar sesión
         </Link>
       </section>

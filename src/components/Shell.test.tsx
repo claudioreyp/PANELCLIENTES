@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Shell } from "./Shell";
 
 const assigned = vi.hoisted(() => ({ roles: ["owner"] as string[] | undefined, role: undefined as string | undefined }));
+const signOut = vi.hoisted(() => vi.fn());
 
-vi.mock("../lib/auth", () => ({ useAuth: () => ({ user: { email: "owner@example.test" }, signOut: vi.fn() }) }));
+vi.mock("../lib/auth", () => ({ useAuth: () => ({ user: { email: "owner@example.test" }, signOut }) }));
 vi.mock("../lib/tenant", () => ({ useTenant: () => ({
   context: { business: { name: "Local", slug: "local", modules: { pos: true, cash: true, inventory: true } }, roles: assigned.roles, role: assigned.role, branches: [{ id: 1, name: "Principal" }] },
   branch: { id: 1, name: "Principal" }, selectBranch: vi.fn(),
@@ -30,11 +31,23 @@ function renderShell() {
 describe("accessible operational shell", () => {
   beforeEach(() => {
     assigned.roles = ["owner"]; assigned.role = undefined;
+    signOut.mockReset();
     media.matches = true;
     listeners.clear();
     vi.stubGlobal("matchMedia", vi.fn(() => media));
   });
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+  it("keeps the logout action available for retry after a failed request", async () => {
+    media.matches = false;
+    signOut.mockRejectedValueOnce(new Error("Unavailable")).mockResolvedValueOnce(undefined);
+    renderShell();
+    fireEvent.click(screen.getByRole("button", { name: "Salir" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo cerrar la sesión");
+    fireEvent.click(screen.getByRole("button", { name: "Salir" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(signOut).toHaveBeenCalledTimes(2);
+  });
 
   it.each(["superadmin", "owner", "manager", "administrator"])("links %s to the existing agent route in the same tab", (role) => {
     assigned.roles = [role]; media.matches = false;

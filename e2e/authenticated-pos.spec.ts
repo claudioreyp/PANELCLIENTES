@@ -7,7 +7,7 @@ test("owner enters the restaurant POS with the assigned tenant", async ({ page }
   test.skip(!ownerEmail || !ownerPassword, "Set POS_OWNER_EMAIL and POS_OWNER_PASSWORD to run the real Auth check");
 
   await page.goto("/login");
-  await page.getByLabel("Usuario").fill(ownerEmail!);
+  await page.getByLabel("Correo electrónico").fill(ownerEmail!);
   await page.getByLabel("Contraseña").fill(ownerPassword!);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
 

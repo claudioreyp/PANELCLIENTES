@@ -1,6 +1,6 @@
 import { CheckCircle2, KeyRound, LoaderCircle, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { api, publicApi } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { persistInvitationScope } from "../lib/invitation";
@@ -16,8 +16,10 @@ type AcceptedInvitation = {
 export function InvitationPage() {
   const [params] = useSearchParams();
   const [staffToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get("staff_token") || "");
-  if (staffToken || !params.has("token")) return <StaffConfirmation token={staffToken} />;
-  return <LegacyInvitation />;
+  if (staffToken) return <StaffConfirmation token={staffToken} />;
+  if (params.get("token")) return <LegacyInvitation />;
+  if (params.get("personal") === "1") return <StaffConfirmation token="" />;
+  return <Navigate to="/login" replace />;
 }
 
 function StaffConfirmation({ token }: { token: string }) {
@@ -56,7 +58,7 @@ function StaffConfirmation({ token }: { token: string }) {
     setBusy(true); setError("");
     try {
       await signOut("local");
-      navigate("/login", { replace: true, state: { email, businessId } });
+      navigate("/login?metodo=correo", { replace: true, state: { email, businessId } });
     } catch {
       setError("No se pudo cerrar la sesión actual. Vuelve a intentarlo.");
     } finally { setBusy(false); }
@@ -70,7 +72,7 @@ function StaffConfirmation({ token }: { token: string }) {
         <p>Hay una sesión abierta en este dispositivo.</p>
         {error && <p role="alert" className="form-error">{error}</p>}
         <button className="button button-primary button-large" disabled={busy} onClick={() => void switchAccount()}>Cerrar sesión e ingresar con mi correo</button>
-      </> : <Link className="button button-primary button-large" to="/login" state={{ email, businessId }}>Iniciar sesión</Link>}</>
+      </> : <Link className="button button-primary button-large" to="/login?metodo=correo" state={{ email, businessId }}>Iniciar sesión</Link>}</>
       : <form className="form-stack" onSubmit={confirm}>
         {token ? <p>Confirma que este correo es tuyo para activar tu acceso al restaurante.</p> : <>
           <p>Ingresa el correo y el código de seis dígitos de tu invitación a Escalar AI POS.</p>

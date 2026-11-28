@@ -2,11 +2,12 @@ import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Shell } from "./components/Shell";
 import { ErrorState, LoadingState } from "./components/ui";
 import { useAuth } from "./lib/auth";
+import { getDeviceSession, type DeviceSession } from "./lib/device-access";
 import { TenantProvider, useTenant } from "./lib/tenant";
 import { LoginPage } from "./pages/Login";
 import { loadCatalogRoute, loadDashboardRoute, loadOperationsRoute, loadOrdersRoute } from "./lib/route-chunks";
 import { posRoutes } from "./lib/staff-access";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 
 const PublicReservationPage = lazy(() => import("./pages/Public").then((module) => ({ default: module.PublicReservationPage })));
 const PublicStorePage = lazy(() => import("./pages/Public").then((module) => ({ default: module.PublicStorePage })));
@@ -23,15 +24,56 @@ const CashPage = lazy(() => loadOperationsRoute().then((module) => ({ default: m
 const InventoryPage = lazy(() => loadOperationsRoute().then((module) => ({ default: module.InventoryPage })));
 const SettingsWorkspace = lazy(() => import("./components/SettingsWorkspace").then((module) => ({ default: module.SettingsWorkspace })));
 
+function GuestAccess({ pin = false }: { pin?: boolean }) {
+  const { search, state } = useLocation();
+  const [session, setSession] = useState<DeviceSession | null>();
+  const [emailFallback, setEmailFallback] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const finish = (result: DeviceSession | null) => {
+      if (active) setSession(result);
+      window.clearTimeout(timer);
+    };
+    // Keep an email form already on screen when a slow device lookup finishes.
+    const timer = window.setTimeout(() => setEmailFallback(true), 5000);
+    void getDeviceSession().then(finish, () => finish(null));
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [attempt]);
+
+  const emailRequested = new URLSearchParams(search).get("metodo") === "correo" || typeof state?.email === "string";
+  const checking = <LoadingState label="Verificando el acceso del dispositivo..." />;
+  if (pin) {
+    if (session?.linked) return <DevicePinPage linkedSession={session} />;
+    if (session?.linked === false) return <Navigate to="/login" state={state} replace />;
+    return <main className="standalone-state">
+      {session === undefined ? checking : <ErrorState message="No se pudo verificar el vínculo de este dispositivo." onRetry={() => {
+        setSession(undefined);
+        setAttempt((previous) => previous + 1);
+      }} />}
+      <Link className="password-recovery-link" to="/login?metodo=correo">Iniciar sesión con correo electrónico</Link>
+    </main>;
+  }
+  if (emailRequested || emailFallback) return <LoginPage deviceLinked={session?.linked} />;
+  if (session === undefined) return checking;
+  if (session?.linked) return <Navigate to="/acceso-pin" state={state} replace />;
+  return <LoginPage />;
+}
+
 function ProtectedApp() {
   const location = useLocation();
   const { context, loading, error, refresh } = useTenant();
   const { signOut } = useAuth();
+  const [logoutFailed, setLogoutFailed] = useState(false);
   if (loading) return <LoadingState label="Preparando la operación del restaurante..." />;
   if (error) return (
     <main className="standalone-state">
       <ErrorState message={error} onRetry={() => void refresh()} />
-      <button className="button button-ghost" onClick={() => void signOut()}>Cerrar sesión y volver al acceso</button>
+      <button className="button button-ghost" onClick={() => {
+        setLogoutFailed(false);
+        void signOut().catch(() => setLogoutFailed(true));
+      }}>Cerrar sesión y volver al acceso</button>
+      {logoutFailed && <p className="form-error" role="alert">No se pudo cerrar la sesión. Revisa tu conexión y vuelve a intentarlo.</p>}
     </main>
   );
   if (!context) return <Navigate to="/login" replace />;
@@ -70,10 +112,10 @@ export function App() {
       <Route path="/reservar/:slug" element={<PublicReservationPage />} />
       <Route path="/invitacion" element={<InvitationPage />} />
       <Route path="/activar-dispositivo" element={<ActivateDevicePage />} />
-      <Route path="/acceso-pin" element={<DevicePinPage />} />
+      <Route path="/acceso-pin" element={user ? <Navigate to="/" replace /> : <GuestAccess pin />} />
       <Route path="/recuperar-contrasena" element={<PasswordRecoveryPage />} />
-      <Route path="/login" element={user ? <Navigate to="/" replace /> : <LoginPage />} />
-      <Route path="/*" element={user ? <TenantProvider key={user.id}><ProtectedApp /></TenantProvider> : <Navigate to={localStorage.getItem("impulsa.authMode") === "device" ? "/acceso-pin" : "/login"} replace />} />
+      <Route path="/login" element={user ? <Navigate to="/" replace /> : <GuestAccess />} />
+      <Route path="/*" element={user ? <TenantProvider key={user.id}><ProtectedApp /></TenantProvider> : <Navigate to="/login" replace />} />
     </Routes></Suspense>
   );
 }

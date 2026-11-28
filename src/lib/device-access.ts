@@ -7,6 +7,14 @@ export class DeviceAccessError extends Error {
 }
 export function deviceCsrf() { return csrf; }
 
+const deviceLinkedKey = "impulsa.deviceLinked";
+export function rememberDeviceLink(linked: boolean) {
+  if (linked) localStorage.setItem(deviceLinkedKey, "true");
+  else localStorage.removeItem(deviceLinkedKey);
+}
+
+export function hasRememberedDeviceLink() { return localStorage.getItem(deviceLinkedKey) === "true"; }
+
 export async function deviceRequest<T>(path: string, body?: unknown, key?: string): Promise<T> {
   const response = await fetch(`${API_BASE}/auth/devices/${path}`, {
     credentials: "include", cache: "no-store", method: body === undefined ? "GET" : "POST",
@@ -20,6 +28,12 @@ export async function deviceRequest<T>(path: string, body?: unknown, key?: strin
 
 export async function getDeviceSession() {
   const result = await deviceRequest<DeviceSession>("session");
+  if (typeof result?.linked !== "boolean" || (result.user !== null &&
+      (!result.linked || typeof result.user?.id !== "string" || typeof result.user.name !== "string"
+        || !Number.isSafeInteger(result.business_id) || !Number.isSafeInteger(result.branch_id)))) {
+    throw new DeviceAccessError("No se pudo verificar el acceso de este dispositivo. Vuelve a intentarlo.", 502);
+  }
   csrf = result.csrf_token || "";
+  rememberDeviceLink(result.linked);
   return result;
 }

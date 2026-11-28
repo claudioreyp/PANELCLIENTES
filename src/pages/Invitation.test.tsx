@@ -9,8 +9,8 @@ const session = vi.hoisted(() => ({ user: null as { id: string } | null, signOut
 vi.mock("../lib/auth", () => ({ useAuth: () => session }));
 
 function LoginDestination() {
-  const { state } = useLocation();
-  return <p>{state.email} · {state.businessId}</p>;
+  const { state, search } = useLocation();
+  return <p>{state.email} · {state.businessId} · {new URLSearchParams(search).get("metodo")}</p>;
 }
 
 afterEach(() => {
@@ -31,10 +31,19 @@ it("waits for the worker to confirm a link and leaves an existing session untouc
   expect(session.signOut).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión e ingresar con mi correo" }));
   expect(session.signOut).toHaveBeenCalledExactlyOnceWith("local");
-  expect(await screen.findByText("personal@example.test · 18")).toBeVisible();
+  expect(await screen.findByText("personal@example.test · 18 · correo")).toBeVisible();
   expect(request).toHaveBeenCalledWith("/staff-invitations/confirm", expect.objectContaining({
     body: JSON.stringify({ token: "example-invite" }), credentials: "omit",
   }));
+});
+
+it("returns to login when opened without an invitation", async () => {
+  render(<MemoryRouter initialEntries={["/invitacion"]}><Routes>
+    <Route path="/invitacion" element={<InvitationPage />} />
+    <Route path="/login" element={<h1>Iniciar sesión</h1>} />
+  </Routes></MemoryRouter>);
+  expect(await screen.findByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
+  expect(request).not.toHaveBeenCalled();
 });
 
 it("accepts a code on another device and preserves the email after an incorrect code", async () => {

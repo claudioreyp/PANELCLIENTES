@@ -13,7 +13,7 @@ vi.mock("../lib/auth", () => ({
 
 import { LoginPage } from "./Login";
 
-function renderLogin(state?: { email?: string; businessId?: number }) {
+function renderLogin(state?: { email?: string; businessId?: number; returnTo?: string }) {
   return render(
     <MemoryRouter initialEntries={[{ pathname: "/login", state }]}>
       <Routes>
@@ -34,7 +34,7 @@ describe("restaurant login", () => {
 
   it("submits with Enter and redirects after a successful login", async () => {
     renderLogin();
-    fireEvent.change(screen.getByLabelText("Usuario"), { target: { value: "owner@pizza.test" } });
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "owner@pizza.test" } });
     fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "secret" } });
     fireEvent.submit(screen.getByRole("button", { name: "Entrar" }).closest("form")!);
 
@@ -42,14 +42,14 @@ describe("restaurant login", () => {
     expect(await screen.findByRole("heading", { name: "POS abierto" })).toBeInTheDocument();
   });
 
-  it("uses the same flow when the Entrar button is clicked", async () => {
-    renderLogin();
-    fireEvent.change(screen.getByLabelText("Usuario"), { target: { value: "owner@pizza.test" } });
+  it("opens the role's home even if the previous worker requested a specific order", async () => {
+    renderLogin({ returnTo: "/pedidos?mesa=4#pedido-17" });
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: "owner@pizza.test" } });
     fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "secret" } });
     fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
 
     await waitFor(() => expect(authMock.signIn).toHaveBeenCalledWith("owner@pizza.test", "secret"));
-    expect(await screen.findByRole("heading", { name: "POS abierto" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "POS abierto" })).toBeVisible();
   });
 
   it.each([
@@ -57,8 +57,8 @@ describe("restaurant login", () => {
     ["otro@pizza.test", undefined],
   ] as const)("applies the verified invitation only to the matching email %s", async (email, expectedBusiness) => {
     renderLogin({ email: "equipo@pizza.test", businessId: 42 });
-    expect(screen.getByLabelText("Usuario")).toHaveValue("equipo@pizza.test");
-    fireEvent.change(screen.getByLabelText("Usuario"), { target: { value: email } });
+    expect(screen.getByLabelText("Correo electrónico")).toHaveValue("equipo@pizza.test");
+    fireEvent.change(screen.getByLabelText("Correo electrónico"), { target: { value: email } });
     fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "secret" } });
     fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
     await screen.findByRole("heading", { name: "POS abierto" });

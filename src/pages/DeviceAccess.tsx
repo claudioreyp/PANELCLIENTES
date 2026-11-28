@@ -2,7 +2,7 @@ import { Delete } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
-import { DeviceAccessError, deviceRequest, getDeviceSession, type DeviceSession } from "../lib/device-access";
+import { DeviceAccessError, deviceRequest, getDeviceSession, rememberDeviceLink, type DeviceSession } from "../lib/device-access";
 import { settingsIdempotencyKey } from "../lib/settings";
 import "./device-access.css";
 
@@ -14,9 +14,12 @@ export function ActivateDevicePage() {
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [activated, setActivated] = useState(false);
   const [retry, setRetry] = useState(0);
   const key = useRef(settingsIdempotencyKey("activate-device"));
   const submitted = useRef<{ token: string; name: string } | null>(null);
+  const pending = useRef(false);
+  const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const lifetime = useRef({ active: true });
   useEffect(() => {
@@ -26,37 +29,51 @@ export function ActivateDevicePage() {
     return () => { current.active = false; };
   }, [token, retry]);
   async function activate() {
-    if (busy || !name.trim()) return;
+    if (pending.current || !name.trim()) return;
+    pending.current = true;
     const current = lifetime.current; setBusy(true); setError(null);
-    const body = submitted.current || { token, name: name.trim() }; submitted.current = body;
+    let linked = activated;
     try {
-      await deviceRequest("activate", body, key.current);
-      if (current.active) { localStorage.setItem("impulsa.authMode", "device"); navigate("/acceso-pin", { replace: true }); }
+      if (!linked) {
+        const body = submitted.current || { token, name: name.trim() }; submitted.current = body;
+        await deviceRequest("activate", body, key.current);
+        if (!current.active) return;
+        linked = true;
+        setActivated(true);
+        rememberDeviceLink(true);
+      }
+      if (user) await signOut("local");
+      if (current.active) navigate("/acceso-pin", { replace: true });
     } catch (cause) {
       if (current.active) {
-        if (cause instanceof DeviceAccessError && cause.status === 422) {
+        if (!linked && cause instanceof DeviceAccessError && cause.status === 422) {
           submitted.current = null; key.current = settingsIdempotencyKey("activate-device");
         }
-        setError(cause instanceof Error ? cause.message : "No se pudo activar. Reintenta.");
+        setError(linked ? "El dispositivo ya está vinculado. Vuelve a intentarlo para cerrar la sesión de este navegador y abrir el acceso por PIN."
+          : cause instanceof Error ? cause.message : "No se pudo activar. Reintenta.");
       }
-    }
-    finally { if (current.active) setBusy(false); }
+    } finally { pending.current = false; if (current.active) setBusy(false); }
   }
   return <main className="device-access"><section className="device-access-card"><Brand /><h1>Activar acceso por PIN</h1>
     <p>{branch ? `Este dispositivo quedará vinculado a ${branch}.` : "Comprobando el enlace de vinculación..."}</p>
     {error && <p role="alert" className="device-access-error">{error}</p>}
     {!branch && error && <button className="button button-secondary" onClick={() => setRetry(retry + 1)}>Reintentar</button>}
-    <form onSubmit={(event) => { event.preventDefault(); void activate(); }}><label>Nombre del dispositivo<input autoComplete="off" maxLength={180} value={name} disabled={busy || Boolean(submitted.current)} onChange={(event) => setName(event.target.value)} /></label><p className="device-access-help">Por ejemplo: Computadora de caja o Tablet de meseros.</p><button className="button button-primary" disabled={!branch || name.trim().length < 2 || busy}>{busy ? "Activando..." : error && submitted.current ? "Reintentar activación" : "Activar"}</button></form>
-    <Link to="/login">Iniciar sesión con correo electrónico</Link>
+    <form onSubmit={(event) => { event.preventDefault(); void activate(); }}>
+      <label>Nombre del dispositivo<input autoComplete="off" maxLength={180} value={name} disabled={busy || Boolean(submitted.current)} onChange={(event) => setName(event.target.value)} /></label>
+      <p className="device-access-help">Por ejemplo, computadora de caja o tablet de meseros.</p>
+      {user && !activated && <p>Al activar el dispositivo, se cerrará tu sesión en este navegador para que el equipo pueda ingresar con su PIN.</p>}
+      <button className="button button-primary" disabled={!branch || name.trim().length < 2 || busy}>{busy ? "Activando..." : activated ? "Continuar al acceso por PIN" : error && submitted.current ? "Reintentar activación" : "Activar"}</button>
+    </form>
+    <Link to="/login?metodo=correo">Iniciar sesión con correo electrónico</Link>
   </section></main>;
 }
 
-export function DevicePinPage() {
-  const [session, setSession] = useState<DeviceSession | null>(null);
+export function DevicePinPage({ linkedSession }: { linkedSession?: DeviceSession }) {
+  const [session, setSession] = useState<DeviceSession | null>(linkedSession || null);
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!linkedSession);
   const [retry, setRetry] = useState(0);
   const pad = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
@@ -68,15 +85,17 @@ export function DevicePinPage() {
   useEffect(() => {
     const current = { active: true };
     lifetime.current = current;
-    setLoading(true);
-    setError(null);
-    void getDeviceSession().then(result => {
-      if (current.active) setSession(result);
-    }).catch(cause => {
-      if (current.active) setError(cause instanceof Error ? cause.message : "No se pudo cargar el acceso.");
-    }).finally(() => { if (current.active) setLoading(false); });
+    if (!linkedSession) {
+      setLoading(true);
+      setError(null);
+      void getDeviceSession().then(result => {
+        if (current.active) setSession(result);
+      }).catch(cause => {
+        if (current.active) setError(cause instanceof Error ? cause.message : "No se pudo cargar el acceso.");
+      }).finally(() => { if (current.active) setLoading(false); });
+    }
     return () => { current.active = false; attempt.current = null; };
-  }, [retry]);
+  }, [linkedSession, retry]);
 
   useEffect(() => {
     if (!loading && session?.linked) pad.current?.focus({ preventScroll: true });
@@ -138,6 +157,6 @@ export function DevicePinPage() {
       {error && attempt.current && <button className="button button-secondary" onClick={() => void login(pin)}>Reintentar ingreso</button>}
     </>}
     {error && !session && <button className="button button-secondary" onClick={() => setRetry(retry + 1)}>Reintentar</button>}
-    <Link to="/login">Iniciar sesión con correo electrónico</Link>
+    <Link to="/login?metodo=correo">Iniciar sesión con correo electrónico</Link>
   </section></main>;
 }

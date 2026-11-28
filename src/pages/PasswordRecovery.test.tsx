@@ -25,6 +25,11 @@ vi.mock("../lib/supabase", () => ({
   createRecoverySupabase: () => ({ auth: recoveryAuth }),
 }));
 
+vi.mock("../lib/device-access", async original => ({
+  ...await original<typeof import("../lib/device-access")>(),
+  getDeviceSession: async () => ({ linked: false, user: null }),
+}));
+
 const restaurantEmail = "owner@pizza.test";
 const newPassword = "Sober-Counter-27";
 const verificationCode = "123456";
@@ -86,7 +91,8 @@ describe("POS password recovery", () => {
 
   it("opens from the real login route with the previously typed email and no automatic send", async () => {
     renderApp("/login");
-    enter("Usuario", restaurantEmail);
+    await screen.findByLabelText("Correo electrónico");
+    enter("Correo electrónico", restaurantEmail);
     fireEvent.click(screen.getByRole("link", { name: "¿Olvidaste tu contraseña?" }));
 
     expect(await screen.findByRole("heading", { name: /recupera tu contraseña/i })).toBeVisible();
@@ -189,7 +195,7 @@ describe("POS password recovery", () => {
 
     fireEvent.click(screen.getByRole("link", { name: "Volver a iniciar sesión" }));
     expect(await screen.findByRole("heading", { name: /bienvenido de vuelta/i })).toBeVisible();
-    expect(screen.getByLabelText("Usuario")).toHaveValue(restaurantEmail);
+    expect(screen.getByLabelText("Correo electrónico")).toHaveValue(restaurantEmail);
     expect(screen.getByLabelText("Contraseña")).toHaveValue("");
   });
 

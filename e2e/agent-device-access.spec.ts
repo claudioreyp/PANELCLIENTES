@@ -29,7 +29,11 @@ test("pairs a second browser, switches workers by PIN and revokes access", async
   expect(url).toMatch(/^http:\/\/127\.0\.0\.1:5176\/activar-dispositivo#token=/);
   // Do not retain a usable enrollment secret in screenshot artifacts.
   await dialog.screenshot({ path: info.outputPath("pairing.png"), mask: [dialog.getByLabel("Enlace de vinculación"), dialog.getByAltText("Código QR para vincular dispositivo")] });
-  const second = await browser.newContext({ viewport: page.viewportSize()!, baseURL: "http://127.0.0.1:5176" });
+  const { isMobile, hasTouch, deviceScaleFactor, userAgent } = info.project.use;
+  const second = await browser.newContext({
+    viewport: page.viewportSize()!, isMobile, hasTouch, deviceScaleFactor, userAgent,
+    baseURL: "http://127.0.0.1:5176",
+  });
   second.setDefaultTimeout(8000);
   try {
     const device = await second.newPage(); device.on("pageerror", (error) => errors.push(error.message));
@@ -52,11 +56,13 @@ test("pairs a second browser, switches workers by PIN and revokes access", async
     expect(cookies.filter((cookie) => cookie.name.startsWith("pos_")).every((cookie) => cookie.httpOnly)).toBe(true);
     expect(await device.evaluate(() => JSON.stringify(localStorage))).not.toContain("8062");
     expect((await second.request.get(`${apiBase}/settings/branches/1/agent`)).status()).toBe(403);
-    const logout = device.getByRole("button", { name: "Salir" });
-    const openMenu = device.getByRole("button", { name: "Abrir menú" });
-    await expect(logout.or(openMenu).first()).toBeVisible();
-    if (await openMenu.isVisible()) await openMenu.click();
-    await expect(logout).toBeVisible();
+    const compact = await device.evaluate(() => window.matchMedia("(max-width: 900px)").matches);
+    if (compact) {
+      await device.getByRole("button", { name: "Abrir menú" }).click();
+      await expect(device.getByRole("dialog", { name: "Menú principal" })).toBeVisible();
+    }
+    const logout = device.getByRole("button", { name: "Salir", exact: true });
+    await expect(logout).toBeInViewport();
     await logout.click();
     await expect(device).toHaveURL(/\/acceso-pin$/);
     for (const digit of "7149") await device.getByRole("group", { name: /Teclado PIN/ }).press(digit);
@@ -68,7 +74,9 @@ test("pairs a second browser, switches workers by PIN and revokes access", async
     expect((await second.request.get(`${apiBase}/settings/branches/1/agent`)).status()).toBe(401);
     await device.bringToFront();
     await device.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await expect(device.getByText(/Este navegador no está vinculado/)).toBeVisible();
+    await expect(device).toHaveURL(/\/login$/);
+    await expect(device.getByLabel("Correo electrónico")).toBeVisible();
+    await expect(device.getByRole("group", { name: /Teclado PIN/ })).toHaveCount(0);
     expect(errors).toEqual([]);
   } finally { await second.close(); }
 });

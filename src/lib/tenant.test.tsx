@@ -103,6 +103,15 @@ describe("TenantProvider", () => {
     expect(apiMock).toHaveBeenCalledTimes(2);
   });
 
+  it("reports a failed automatic logout after the server rejects the current identity", async () => {
+    apiMock.mockRejectedValueOnce(Object.assign(new Error("Unauthorized"), { status: 401 }));
+    signOutMock.mockRejectedValueOnce(new Error("Unavailable"));
+    render(<TenantProvider><Probe /></TenantProvider>);
+    expect(await screen.findByText(/No se pudo cerrar la sesión/)).toBeVisible();
+    expect(screen.getByText("Sin contexto")).toBeVisible();
+    expect(signOutMock).toHaveBeenCalledTimes(1);
+  });
+
   it("does not retry HTTP errors automatically", async () => {
     const serverError = Object.assign(new Error("Error HTTP 500"), { status: 500 });
     apiMock.mockRejectedValueOnce(serverError);
