@@ -28,8 +28,8 @@ async function mockSettingsApi(page: Page) {
     pos_counter: true,
     pos_takeaway: true,
     pos_delivery: true,
-    digital_tables: false,
-    digital_takeaway: true,
+    digital_tables: true,
+    digital_takeaway: false,
     digital_delivery: true,
     version: 3,
   };
@@ -97,7 +97,9 @@ test("settings navigation, drafts and responsive layout work end to end", async 
   expect(writes[0]).toMatchObject({ path: "/settings/business", method: "PATCH" });
   expect(writes[0].idempotencyKey).not.toBe("");
 
-  const deliverySwitch = page.getByRole("switch", { name: "Domicilio", exact: true }).first();
+  await expect(workspace.getByRole("switch")).toHaveCount(4);
+  await expect(workspace.getByRole("heading", { name: "Menú digital" })).toHaveCount(0);
+  const deliverySwitch = workspace.getByRole("switch", { name: "Domicilio", exact: true });
   await deliverySwitch.click();
   const servicesSaved = page.waitForResponse((response) =>
     response.request().method() === "PATCH"
@@ -105,8 +107,14 @@ test("settings navigation, drafts and responsive layout work end to end", async 
   );
   await page.getByRole("button", { name: "Guardar", exact: true }).click();
   await servicesSaved;
-  await expect(page.getByRole("status")).toContainText("Las opciones de servicio se actualizaron.");
+  await expect(workspace.getByRole("status")).toContainText("Las opciones de servicio se actualizaron.");
   await expect.poll(() => writes.filter((entry) => entry.path.endsWith("/services")).length).toBe(1);
+  expect(writes.find((entry) => entry.path.endsWith("/services"))?.body).toMatchObject({
+    pos_delivery: false,
+    digital_tables: true,
+    digital_takeaway: false,
+    digital_delivery: true,
+  });
 
   const callsBeforeNavigation = writes.length;
   await expect(workspace.getByRole("button", { name: "Suscripción", exact: true })).toHaveCount(0);

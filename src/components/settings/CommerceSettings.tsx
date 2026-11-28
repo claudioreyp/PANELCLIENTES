@@ -51,11 +51,6 @@ export function ServiceOptionsSettings() {
           <SettingsSwitch checked={resource.data.pos_takeaway} onChange={(value) => set("pos_takeaway", value)} label="Para llevar" />
           <SettingsSwitch checked={resource.data.pos_delivery} onChange={(value) => set("pos_delivery", value)} label="Domicilio" />
         </div>
-        <div className="settings-option-group"><h3>Menú digital</h3><p>Pedidos que realizan directamente tus clientes.</p>
-          <SettingsSwitch checked={resource.data.digital_tables} onChange={(value) => set("digital_tables", value)} label="Mesas" />
-          <SettingsSwitch checked={resource.data.digital_takeaway} onChange={(value) => set("digital_takeaway", value)} label="Para recoger" />
-          <SettingsSwitch checked={resource.data.digital_delivery} onChange={(value) => set("digital_delivery", value)} label="Domicilio" />
-        </div>
         <SettingsFormActions dirty={resource.dirty} saving={resource.saving} disabled={!resource.available} onCancel={resource.reset} onSave={() => void resource.save()} />
       </SettingsCard>
     </div>
