@@ -1,0 +1,10 @@
+.sunat-access .settings-card-content { display: grid; gap: 20px; }
+.sunat-access p, .sunat-access dl, .sunat-access dd { margin: 0; }
+.sunat-access p { max-width: 70ch; line-height: 1.55; }
+.sunat-access strong, .sunat-access dt { font-weight: 550; }
+.sunat-access dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 16px 28px; }
+.sunat-access dd { margin-top: 4px; max-width: 48ch; color: var(--muted); font-size: .875rem; line-height: 1.5; }
+.sunat-access-links { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; }
+.sunat-access-links .button { white-space: normal; text-decoration: none; min-height: 44px; }
+.sunat-access-links svg { flex-shrink: 0; }
+.sunat-access-links a:not(.button) { color: var(--pos-primary); text-underline-offset: .18em; font-size: .875rem; }

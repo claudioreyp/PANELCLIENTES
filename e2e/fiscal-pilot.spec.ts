@@ -2,7 +2,7 @@ import { expect, test, type BrowserContext } from "@playwright/test";
 
 import { historyDetail } from "./helpers/table-history-data";
 
-async function openSession(context: BrowserContext, pilot: boolean, origin: string, issue = false) {
+async function openSession(context: BrowserContext, pilot: boolean, origin: string, issue = false, role: "owner" | "manager" = "owner") {
   const issuer = { environment: "production", tax_regime: "RMT", verified_at: "2026-10-01", legal_name: "Emisor de prueba S.A.C.", ruc: "20999999991" };
   const customer = { document_type: "DNI", document_number: "00000001", name: "Cliente de prueba" };
   const detail = historyDetail(301)!;
@@ -31,8 +31,8 @@ async function openSession(context: BrowserContext, pilot: boolean, origin: stri
     if (path.startsWith("/fiscal/")) requests.push(method + " " + path);
     const business = { id: 7, slug: "test", name: "Restaurante de prueba", status: "active", plan: "pro", currency: "PEN", timezone: "America/Lima", modules: { pos: true, cash: true } };
     if (path === "/auth/devices/session") return respond({ linked: true, business_id: 7, branch_id: 8, branch_name: "Sucursal de prueba",
-      user: { id: "fixture", name: "Encargado de prueba", roles: ["owner"] }, csrf_token: "test-csrf" });
-    if (path === "/context") return respond({ role: "owner", roles: ["owner"], fiscal_pilot_enabled: pilot,
+      user: { id: "fixture", name: "Encargado de prueba", roles: [role] }, csrf_token: "test-csrf" });
+    if (path === "/context") return respond({ role, roles: [role], fiscal_pilot_enabled: pilot,
       fiscal_pilot_branch_id: pilot ? 8 : null, business, branches: [{ id: 8, business_id: 7, name: "Sucursal de prueba", active: true }] });
     if (path === "/orders/printing/pending") return respond({ branch_id: 8, items: [], next_after_order_id: null });
     if (path === "/settings/business") return respond({ ...business, country_code: "PE", version: 1 });
@@ -65,6 +65,31 @@ async function openSession(context: BrowserContext, pilot: boolean, origin: stri
 }
 
 test.use({ serviceWorkers: "block" });
+test("abre el registro de acceso SOL del emisor en otra pestaña sin escribir en el POS", async ({ context, page, baseURL }, info) => {
+  const requests = await openSession(context, true, new URL(baseURL!).origin);
+  const portalUrl = "https://apisunat.com/";
+  await context.route(portalUrl, route => route.fulfill({ contentType: "text/html", body: "<title>Portal simulado</title>" }));
+
+  await page.goto("/configuracion/sunat");
+  const card = page.locator("section.settings-card").filter({ has: page.getByRole("heading", { name: "Tu acceso a SUNAT", exact: true }) });
+  const link = card.getByRole("link", { name: /Registrar acceso SOL en APISUNAT/ });
+  await expect(card).toContainText("20999999991");
+  await expect(link).toHaveAttribute("href", portalUrl);
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", /\bnoopener\b/);
+  await expect(link).toHaveAttribute("rel", /\bnoreferrer\b/);
+  await expect(card.locator("input[type=password], input[type=file]")).toHaveCount(0);
+  await card.screenshot({ path: info.outputPath("acceso-sol.png") });
+
+  const [portal] = await Promise.all([context.waitForEvent("page"), link.click()]);
+  await expect(portal).toHaveTitle("Portal simulado");
+  expect(await portal.evaluate(() => window.opener === null && document.referrer === "")).toBe(true);
+  await portal.close();
+  await expect(page).toHaveURL(/\/configuracion\/sunat$/);
+  await expect(page.getByText("Pausada", { exact: true })).toBeVisible();
+  expect(requests.filter(request => !request.startsWith("GET "))).toEqual([]);
+});
+
 test("verifica la credencial sin iniciar una emisión y muestra la primera aceptación por separado", async ({ context, page, baseURL }, info) => {
   const requests = await openSession(context, true, new URL(baseURL!).origin);
   await page.goto("/configuracion/sunat");
@@ -80,13 +105,25 @@ test("verifica la credencial sin iniciar una emisión y muestra la primera acept
   await page.screenshot({ path: info.outputPath("ajustes-fiscales.png"), fullPage: true });
 });
 
-test("un restaurante fuera del piloto conserva los ajustes ordinarios incluso en la ruta SUNAT", async ({ context, page, baseURL }) => {
+test("el dueño fuera del piloto puede iniciar el alta oficial sin consultar ni habilitar la emisión", async ({ context, page, baseURL }) => {
   const requests = await openSession(context, false, new URL(baseURL!).origin);
+  await page.goto("/configuracion/sunat");
+  const access = page.getByRole("link", { name: /Registrar acceso SOL en APISUNAT/ });
+  await expect(access).toBeVisible();
+  await expect(access).toHaveAttribute("href", "https://apisunat.com/");
+  await expect(page.getByRole("button", { name: "Verificar conexión" })).toHaveCount(0);
+  await expect(page.locator("input[type=file], input[type=password]")).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+
+test("el encargado fuera del piloto conserva los ajustes ordinarios incluso en la ruta SUNAT", async ({ context, page, baseURL }) => {
+  const requests = await openSession(context, false, new URL(baseURL!).origin, false, "manager");
   await page.goto("/configuracion/sunat");
   await expect(page.getByRole("heading", { name: "General", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "SUNAT", exact: true })).toHaveCount(0);
   await expect(page.getByRole("option", { name: "SUNAT", exact: true })).toHaveCount(0);
   await expect(page.getByText("Conexión con APISUNAT", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /Registrar acceso SOL en APISUNAT/ })).toHaveCount(0);
   expect(requests).toEqual([]);
 });
 

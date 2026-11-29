@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { ExternalLink, RefreshCw } from "lucide-react";
 import { SettingsCard, SettingsFeedback, SettingsSectionHeader } from "../components/settings/SettingsPrimitives";
+import { SunatAccessCard } from "../components/settings/SunatAccessCard";
 import { useSettingsEnabled, useSettingsQuery } from "../components/settings/SettingsState";
 import { environmentLabel, fiscalApi, type FiscalSettings as Settings } from "./api";
 import "./fiscal.css";
@@ -13,7 +14,27 @@ function dateText(iso?: string | null) {
   return dateFormat.format(new Date(iso));
 }
 
-export default function FiscalSettings() {
+function IssuerEnrollment({ ruc }: { ruc?: string | null }) {
+  return <>
+    <SunatAccessCard ruc={ruc} />
+    <SettingsCard title="Certificado digital">
+      <div className="fiscal-certificate">
+        <p>En la ficha de esa empresa, abre <strong>Actualizar CDT</strong> para cargar el certificado y su contraseña. APISUNAT también solicita las credenciales GRE y verifica el alta antes de habilitar la emisión.</p>
+        <a className="button button-secondary" href="https://docs.apisunat.com/otras-guias/pase-a-produccion" target="_blank" rel="noopener noreferrer">Ver requisitos de producción <ExternalLink size={16} aria-hidden="true" /><span className="sr-only"> (se abre en otra pestaña)</span></a>
+      </div>
+    </SettingsCard>
+  </>;
+}
+
+export default function FiscalSettings({ fiscalAccess }: { fiscalAccess: boolean }) {
+  if (fiscalAccess) return <PilotSettings />;
+  return <section className="settings-section-stack">
+    <SettingsSectionHeader title="SUNAT" description="Registro del restaurante como emisor en APISUNAT." />
+    <IssuerEnrollment />
+  </section>;
+}
+
+function PilotSettings() {
   const enabled = useSettingsEnabled();
   const query = useSettingsQuery<Settings | null>("/fiscal/settings", null);
   const request = useRef<AbortController | null>(null);
@@ -70,9 +91,7 @@ export default function FiscalSettings() {
           <RefreshCw aria-hidden="true" />{checking ? "Verificando…" : "Verificar conexión"}
         </button>{checkedAt && <span role="status">Credencial verificada el {checkedAt}</span>}</div>
       </SettingsCard>
-      <SettingsCard title="Certificado digital">
-        <p>El titular carga el certificado y su contraseña en la ficha de su empresa en APISUNAT. El POS consulta la conexión con la credencial asignada al emisor.</p>
-      </SettingsCard>
     </>}
+    <IssuerEnrollment ruc={issuer?.ruc} />
   </section>;
 }

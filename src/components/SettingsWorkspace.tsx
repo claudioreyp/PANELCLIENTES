@@ -19,7 +19,7 @@ import {
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ComponentType } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { DialogPortal, useDialogSurface } from "../lib/dialog";
-import { allowedSection } from "../lib/staff-access";
+import { allowedSection, hasStaffRole } from "../lib/staff-access";
 import { useTenant } from "../lib/tenant";
 import type { SettingsSectionSlug } from "../types/settings";
 import { DeliverySettingsSection, DeliveryTimesSettings, PaymentMethodsSettings, ServiceOptionsSettings, WhatsAppSettingsSection } from "./settings/CommerceSettings";
@@ -99,7 +99,8 @@ export function SettingsWorkspace() {
   const navigate = useNavigate();
   const titleId = useId();
   const fiscalAccess = canManageFiscal(context, branch?.id);
-  const sections = settingsSections.filter(section => section.slug === "sunat" ? fiscalAccess : allowedSection(context, section.slug));
+  const showSunat = fiscalAccess || hasStaffRole(context, "owner");
+  const sections = settingsSections.filter(section => section.slug === "sunat" ? showSunat : allowedSection(context, section.slug));
   const firstSection = sections[0]?.slug;
   const active = sections.some((section) => section.slug === seccion) ? seccion as SettingsSectionSlug : firstSection;
   const [registration, setRegistration] = useState<DirtyRegistration>({ dirty: false, saving: false, save: null });
@@ -143,7 +144,7 @@ export function SettingsWorkspace() {
   const content = (() => {
     switch (active) {
       case "general": return <GeneralSettings />;
-      case "sunat": return <Suspense fallback={<SettingsSkeleton />}><FiscalSettings key={scopeKey} /></Suspense>;
+      case "sunat": return <Suspense fallback={<SettingsSkeleton />}><FiscalSettings key={scopeKey} fiscalAccess={fiscalAccess} /></Suspense>;
       case "agente": return <AgentSettings />;
       case "sucursal": return <BranchSettings />;
       case "servicios": return <ServiceOptionsSettings />;
