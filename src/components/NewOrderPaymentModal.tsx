@@ -41,6 +41,7 @@ type NewOrderPaymentModalProps = {
   busy: boolean;
   assignedRegisterIds?: number[] | null;
   requiredRegisterId?: number | null;
+  tableCheckout?: boolean;
   allowDeferredPayment?: boolean;
   forceDeferredPayment?: boolean;
   deferredReason?: string;
@@ -75,6 +76,7 @@ export function NewOrderPaymentModal({
   busy,
   assignedRegisterIds,
   requiredRegisterId,
+  tableCheckout = false,
   allowDeferredPayment = true,
   forceDeferredPayment = false,
   deferredReason,
@@ -95,18 +97,19 @@ export function NewOrderPaymentModal({
   const [mode, setMode] = useState<CheckoutMode>(null);
   const [tenders, setTenders] = useState<CheckoutTenderValues>({});
   const [submitted, setSubmitted] = useState(false);
-  const [cashLoading, setCashLoading] = useState(false);
+  const [cashLoading, setCashLoading] = useState(tableCheckout);
   const [cashLoadError, setCashLoadError] = useState<string | null>(null);
   const [registers, setRegisters] = useState<Register[]>([]);
   const [cashSessions, setCashSessions] = useState<CashSession[]>([]);
   const [chosenRegister, setChosenRegister] = useState<number | null>(null);
   const [cashSessionId, setCashSessionId] = useState<number | null>(null);
   const methods = normalizeCheckoutPaymentMethods(branch.accepted_payment_methods || []).filter(method => !allowedMethods || allowedMethods.includes(method));
-  const activeRegisterId = requiredRegisterId ?? chosenRegister ?? (registers.length === 1 ? registers[0].id : null);
+  const activeRegisterId = requiredRegisterId ?? (registers.length === 1 ? registers[0].id : chosenRegister);
+  const activeRegister = registers.find(register => register.id === activeRegisterId);
   const registerSessions = cashSessions.filter(session => session.register_id === activeRegisterId);
   const selectedSession = registerSessions.find(session => session.id === cashSessionId) || (registerSessions.length === 1 ? registerSessions[0] : null);
-  const requiresRegister = Boolean(assignedRegisterIds || requiredRegisterId || registers.length > 1);
-  const registerError = requiresRegister && (!activeRegisterId || !registers.some(register => register.id === activeRegisterId));
+  const requiresRegister = Boolean(tableCheckout || assignedRegisterIds || requiredRegisterId || registers.length > 1);
+  const registerError = requiresRegister && !activeRegister;
   const canCombine = allowCombinedPayment && methods.length > 1;
   const locked = busy || recovering;
   const plan = buildCheckoutPaymentPlan({
@@ -202,7 +205,7 @@ export function NewOrderPaymentModal({
       return;
     }
     setSubmitted(true);
-    if (plan.error || registerError || cashLoading) {
+    if (plan.error || registerError || cashLoading || cashLoadError) {
       window.requestAnimationFrame(() => {
         errorRef.current?.scrollIntoView({ block: "nearest" });
         errorRef.current?.focus();
@@ -214,6 +217,14 @@ export function NewOrderPaymentModal({
 
   const selectedCashSession = selectedSession;
   const selectedRegister = registers.find((register) => register.id === selectedCashSession?.register_id);
+  const registerPicker = <label className="new-order-cash-session">Caja del cobro
+    <select className="pos-register-select" disabled={locked || Boolean(requiredRegisterId) || registers.length < 2} value={activeRegisterId || ""} onChange={event => { setChosenRegister(Number(event.target.value) || null); setCashSessionId(null); }}>
+      <option value="">{cashLoading ? "Consultando cajas…" : registers.length ? "Selecciona una caja" : "Sin cajas disponibles"}</option>
+      {registers.map(register => <option key={register.id} value={register.id}>{register.name}</option>)}
+    </select>
+  </label>;
+  const canChooseTableRegister = requiredRegisterId == null && registers.length > 1;
+  const tableRegisterReady = tableCheckout && !deferred && !cashLoading && !cashLoadError;
 
   return (
     <DialogPortal>
@@ -244,6 +255,12 @@ export function NewOrderPaymentModal({
 
             {forceDeferredPayment && !deferredReason && <p className="new-order-delivery-payment-warning" role="note"><TriangleAlert aria-hidden="true" /><span>Agrega un costo de envío para poder cobrar al momento.</span></p>}
 
+            {!deferred && tableCheckout && cashLoading && <p role="status">Consultando cajas…</p>}
+            {tableRegisterReady && canChooseTableRegister && registerPicker}
+            {tableRegisterReady && !canChooseTableRegister && (activeRegister
+              ? <p className="new-order-cash-status"><Banknote aria-hidden="true" /><span>Caja del cobro · <strong>{activeRegister.name}</strong></span></p>
+              : <p className="new-order-payment-error" role="alert">{requiredRegisterId != null ? "La caja asignada a esta cuenta no está disponible." : "No tienes cajas disponibles en esta sucursal."}</p>
+            )}
             {!deferred && (
               <fieldset className="new-order-payment-methods" disabled={locked}>
                 <legend>Método de pago</legend>
@@ -267,12 +284,7 @@ export function NewOrderPaymentModal({
               </fieldset>
             )}
 
-            {!deferred && (registers.length > 1 || requiredRegisterId != null || assignedRegisterIds != null) && <label className="new-order-cash-session">Caja del cobro
-              <select disabled={locked || Boolean(requiredRegisterId) || registers.length < 2} value={activeRegisterId || ""} onChange={event => { setChosenRegister(Number(event.target.value) || null); setCashSessionId(null); }}>
-                <option value="">{cashLoading ? "Consultando cajas…" : registers.length ? "Selecciona una caja" : "Sin cajas disponibles"}</option>
-                {registers.map(register => <option key={register.id} value={register.id}>{register.name}</option>)}
-              </select>
-            </label>}
+            {!deferred && !tableCheckout && (registers.length > 1 || requiredRegisterId != null || assignedRegisterIds != null) && registerPicker}
             {!deferred && cashLoadError && <p className="new-order-payment-error" role="alert">{cashLoadError}</p>}
             {!deferred && mode === "cash" && (
               <section ref={modeSectionRef} className="new-order-cash-entry" aria-label="Cobro en efectivo">
@@ -297,7 +309,7 @@ export function NewOrderPaymentModal({
               </section>
             )}
 
-            {!deferred && usesCash && (
+            {!deferred && usesCash && (!tableCheckout || Boolean(activeRegister) && !cashLoadError) && (
               <div ref={cashContextRef} className="new-order-cash-context">
                 {registerSessions.length > 1 && !cashLoading && !cashLoadError ? (
                   <label className={`new-order-cash-session ${cashSessionError ? "invalid" : ""}`}>

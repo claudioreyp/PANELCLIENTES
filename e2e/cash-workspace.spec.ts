@@ -81,7 +81,7 @@ async function mockCashApi(page: Page) {
         business: {
           id: 1,
           slug: "maspedidos",
-          name: "Maspedidos",
+          name: "Restaurante de prueba",
           status: "active",
           plan: "pro",
           currency: "PEN",
@@ -102,6 +102,7 @@ async function mockCashApi(page: Page) {
         }],
       });
     }
+    if (method === "GET" && path === "/orders/printing/pending") return json(route, { branch_id: 1, items: [], next_after_order_id: null });
     if (method === "GET" && path === "/cash/registers") return json(route, [secondaryRegister, register]);
     if (method === "GET" && path === "/cash/registers/7/cut-preview") {
       return json(route, {
@@ -118,7 +119,13 @@ async function mockCashApi(page: Page) {
       });
     }
     if (method === "GET" && path === "/cash/cuts") {
-      return json(route, { items: [latestCut], total: 1, page: 1, page_size: 10 });
+      const { searchParams } = url;
+      const matches = (!searchParams.has("cut_id") || searchParams.get("cut_id") === String(latestCut.id))
+        && (!searchParams.has("register_id") || searchParams.get("register_id") === String(latestCut.register.id))
+        && (!searchParams.has("created_by") || searchParams.get("created_by") === "user-1");
+      return json(route, { items: matches ? [latestCut] : [], total: matches ? 1 : 0, page: 1, page_size: 10,
+        ...(searchParams.get("include_creators") === "true" ? { creators: [{ id: "user-1", name: latestCut.created_by }] } : {}),
+      });
     }
     const detailMatch = path.match(/^\/cash\/cuts\/(\d+)$/);
     if (method === "GET" && detailMatch) return json(route, cutDetail(Number(detailMatch[1])));
@@ -236,6 +243,72 @@ test("completes the blind cut flow without hiding responsive table columns", asy
   if (process.env.IMPECCABLE_REVIEW === "1") {
     await page.screenshot({ path: `.impeccable/review/cash-workspace-${testInfo.project.name}.png`, fullPage: true });
   }
+});
+
+test("selects the register inside the cut independently of the history", async ({ page }, testInfo) => {
+  await mockCashApi(page);
+  await page.route("**/cash/registers/6/cut-preview", route => json(route, {
+    register: secondaryRegister, session_id: 34, version: 2, opening_fund: 12,
+    has_cash_activity: true, has_card_activity: true, transfer_expected_amount: 0, pending_orders: [],
+  }));
+  await page.goto("/caja");
+  await page.getByRole("button", { name: "Nuevo corte de caja" }).click();
+  const drawer = page.getByRole("dialog", { name: "Agregar un corte de caja" });
+  const registerPicker = drawer.getByRole("combobox", { name: "Caja", exact: true });
+  await registerPicker.click();
+  await expect(registerPicker.getByRole("option", { name: "Caja Principal", selected: true })).toBeVisible();
+  if (process.env.IMPECCABLE_REVIEW === "1") {
+    await page.screenshot({ path: `.impeccable/review/selector-de-caja-${testInfo.project.name}.png` });
+  }
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeVisible();
+  await registerPicker.selectOption("6");
+  await expect(drawer.getByLabel("Resumen del conteo")).toContainText("Caja secundaria");
+  await expect(drawer.getByLabel("Fondo de caja")).toHaveValue("12");
+  await drawer.getByRole("button", { name: "Cerrar corte de caja" }).click();
+  await expect(page.getByRole("button", { name: "Abrir corte #3741" })).toBeVisible();
+});
+
+test("combines and removes the cash history filters", async ({ page }, testInfo) => {
+  await mockCashApi(page);
+  await page.goto("/caja");
+  const cut = page.getByRole("button", { name: "Abrir corte #3741" });
+  await expect(cut).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Caja", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Filtros", exact: true }).click();
+  const filters = page.getByRole("group", { name: "Filtros de cortes" });
+  await filters.getByRole("button", { name: "Creado por", exact: true }).click();
+  const creator = page.getByRole("dialog", { name: "Filtrar por Creado por" });
+  await creator.getByRole("combobox").selectOption("user-1");
+  await creator.getByRole("button", { name: "Aplicar" }).click();
+  await expect(filters.getByRole("button", { name: /Creado por.*Claudio/ })).toBeVisible();
+
+  await filters.getByRole("button", { name: "Caja", exact: true }).click();
+  const register = page.getByRole("dialog", { name: "Filtrar por Caja" });
+  await register.getByRole("combobox").click();
+  await expect(register.getByRole("option", { name: "Caja secundaria" })).toBeVisible();
+  if (process.env.IMPECCABLE_REVIEW === "1") {
+    await page.screenshot({ path: `.impeccable/review/filtros-de-cortes-${testInfo.project.name}.png` });
+  }
+  await page.keyboard.press("Escape");
+  await expect(register).toBeVisible();
+  await register.getByRole("combobox").selectOption("7");
+  await register.getByRole("button", { name: "Aplicar" }).click();
+  await filters.getByRole("button", { name: "Id", exact: true }).click();
+  const id = page.getByRole("dialog", { name: "Filtrar por Id" });
+  await id.getByRole("spinbutton").fill("1");
+  const filteredRequest = page.waitForRequest(request => {
+    const url = new URL(request.url());
+    return url.pathname.endsWith("/cash/cuts") && url.searchParams.get("cut_id") === "1"
+      && url.searchParams.get("register_id") === "7" && url.searchParams.get("created_by") === "user-1";
+  });
+  await id.getByRole("button", { name: "Aplicar" }).click();
+  await filteredRequest;
+  await expect(page.getByText("No se encontraron cortes", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Remover filtros" }).click();
+  await expect(cut).toBeVisible();
+  await expect(filters.getByRole("button", { name: "Quitar filtro Caja" })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 });
 
 test("registers only supported cash movement types", async ({ page }, testInfo) => {

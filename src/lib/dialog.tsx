@@ -66,6 +66,8 @@ export function useDialogSurface<T extends HTMLElement = HTMLElement>(
     function handleKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || dialogStack.at(-1)?.token !== token) return;
       if (event.key === "Escape") {
+        // Let an expanded native picker dismiss its options before closing the dialog.
+        if (window.CSS?.supports?.("selector(select:open)") && surface.querySelector("select:open")) return;
         event.preventDefault();
         event.stopPropagation();
         closeRef.current();

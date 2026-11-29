@@ -63,3 +63,95 @@ it("assigns digital payments to the chosen authorized register even without an o
   fireEvent.change(select, { target: { value: "3" } }); fireEvent.click(pay);
   expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ registerId: 3, mode: "yape" }));
 });
+
+describe("table checkout register", () => {
+  const sala = { id: 2, name: "Sala", active: true };
+  const bar = { id: 3, name: "Bar", active: true };
+  const props = { branch, total: 20, busy: false, tableCheckout: true, allowDeferredPayment: false, onClose: vi.fn() };
+
+  it.each([
+    { name: "the only assigned active register", assigned: [2, 4], fixed: null },
+    { name: "the register that already received the bill", assigned: [2, 3], fixed: 2 },
+  ])("uses $name without a selector", async ({ assigned, fixed }) => {
+    vi.mocked(api).mockImplementation(async path => path.includes("/registers?")
+      ? [sala, bar, { id: 4, name: "Archivada", active: false }] : []);
+    const onConfirm = vi.fn();
+    render(<NewOrderPaymentModal {...props} assignedRegisterIds={assigned} requiredRegisterId={fixed} onConfirm={onConfirm} />);
+    await screen.findByText("Sala");
+    expect(screen.queryByRole("combobox")).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: /Yape/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Cobrar/ }));
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ registerId: 2, mode: "yape" }));
+  });
+
+  it("requires an explicit register above the methods and applies it to the entire split payment", async () => {
+    vi.mocked(api).mockImplementation(async path => path.includes("/registers?") ? [sala, bar] : [
+      { id: 20, register_id: 2, status: "open" }, { id: 30, register_id: 3, status: "open" },
+    ]);
+    const onConfirm = vi.fn();
+    render(<NewOrderPaymentModal {...props} onConfirm={onConfirm} />);
+    const select = await screen.findByRole("combobox", { name: "Caja del cobro" });
+    const methods = screen.getByRole("group", { name: "Método de pago" });
+    expect(select.compareDocumentPosition(methods) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(select).toHaveValue("");
+    fireEvent.click(screen.getByRole("radio", { name: /Múltiples métodos/ }));
+    fireEvent.change(screen.getByLabelText("Recibido en efectivo"), { target: { value: "10" } });
+    fireEvent.change(screen.getByLabelText("Cobrado con Yape"), { target: { value: "10" } });
+    const pay = screen.getByRole("button", { name: /^Cobrar/ });
+    expect(pay).toBeDisabled();
+    fireEvent.change(select, { target: { value: "3" } });
+    fireEvent.click(pay);
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith({
+      deferPayment: false, mode: "multiple", registerId: 3,
+      plan: { change: 0, error: null, payments: [
+        { method: "cash", amount: 10, cashReceived: 10, cashSessionId: 30 },
+        { method: "yape", amount: 10, cashSessionId: 30 },
+      ] },
+    });
+  });
+
+  it.each([
+    { fixed: null, assigned: [], message: "No tienes cajas disponibles en esta sucursal." },
+    { fixed: 3, assigned: [2], message: "La caja asignada a esta cuenta no está disponible." },
+  ])("blocks payment if the eligible register is unavailable ($message)", async ({ fixed, assigned, message }) => {
+    vi.mocked(api).mockImplementation(async path => path.includes("/registers?") ? [sala, bar] : []);
+    const onConfirm = vi.fn();
+    render(<NewOrderPaymentModal {...props} requiredRegisterId={fixed} assignedRegisterIds={assigned} onConfirm={onConfirm} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: /Yape/ }));
+    expect(screen.getByRole("button", { name: /^Cobrar/ })).toBeDisabled();
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("blocks payment while loading the register and after a failed read", async () => {
+    let rejectRead!: (reason: Error) => void;
+    vi.mocked(api).mockReturnValue(new Promise((_, reject) => { rejectRead = reject; }));
+    const onConfirm = vi.fn();
+    render(<NewOrderPaymentModal {...props} onConfirm={onConfirm} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Consultando cajas");
+    fireEvent.click(screen.getByRole("radio", { name: /Yape/ }));
+    const pay = screen.getByRole("button", { name: /^Cobrar/ });
+    expect(pay).toBeDisabled();
+    rejectRead(new Error("offline"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudieron cargar las cajas.");
+    expect(pay).toBeDisabled();
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("retries with the same selected register and payment method", async () => {
+    vi.mocked(api).mockImplementation(async path => path.includes("/registers?") ? [sala, bar] : []);
+    const onConfirm = vi.fn();
+    const view = render(<NewOrderPaymentModal {...props} onConfirm={onConfirm} />);
+    const select = await screen.findByRole("combobox", { name: "Caja del cobro" });
+    fireEvent.change(select, { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("radio", { name: /Yape/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Cobrar/ }));
+    view.rerender(<NewOrderPaymentModal {...props} recovering onConfirm={onConfirm} />);
+    expect(select).toBeDisabled();
+    expect(screen.getByRole("radio", { name: /Yape/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar confirmación" }));
+    expect(onConfirm.mock.calls).toHaveLength(2);
+    expect(onConfirm.mock.calls[1]).toEqual(onConfirm.mock.calls[0]);
+  });
+});

@@ -337,14 +337,14 @@ describe("CashWorkspace", () => {
 
   it("opens a movement with a fresh period identity and full API totals beyond the page", async () => {
     const reads = apiMock.getMockImplementation()!;
-    let previewReads = 0;
     apiMock.mockImplementation((path, options) => {
-      if (path.endsWith("/cut-preview")) { previewReads++; return Promise.resolve({ ...preview, session_id: previewReads > 1 ? 19 : 18, version: previewReads > 1 ? 1 : 3 }); }
+      if (path.endsWith("/cut-preview")) return Promise.resolve({ ...preview, session_id: 19, version: 1 });
       if (path.includes("/movements?")) return Promise.resolve({ items: [{ id: 1, movement_type: "income", amount: 1, created_at: "2026-10-04T20:00:00Z" }], total: 101, page: 1, page_size: 10, session_id: 19, summary: { income_amount: 100, withdrawal_amount: 25, expense_amount: 5, refund_amount: 0, signed_amount: 70 } });
       return reads(path, options);
     });
     render(<CashWorkspace />);
     await screen.findByRole("button", { name: /Nuevo corte/ });
+    expect(apiMock.mock.calls.some(([path]) => path.endsWith("/cut-preview"))).toBe(false);
     fireEvent.click(screen.getByRole("tab", { name: "Entradas y retiros de efectivo" }));
     await waitFor(() => expect(screen.getByText("Total de entradas").parentElement).toHaveTextContent(/100\.00/));
     expect(screen.getByText("Total de retiros").parentElement).toHaveTextContent(/30\.00/);
@@ -377,6 +377,7 @@ describe("CashWorkspace", () => {
     fireEvent.change(within(drawer).getByLabelText("Monto en efectivo"), { target: { value: "0" } });
     fireEvent.submit(drawer.querySelector("form")!);
     await within(drawer).findByRole("button", { name: "Reintentar mismo corte" });
+    expect(within(drawer).getByRole("combobox", { name: "Caja" })).toBeDisabled();
     expect(within(drawer).getByLabelText("Monto en efectivo")).toBeDisabled();
     expect(within(drawer).getByRole("button", { name: "Cancelar" })).toBeDisabled();
     fireEvent.keyDown(document, { key: "Escape" });
@@ -392,27 +393,182 @@ describe("CashWorkspace", () => {
   it("uses effective reconciliation filters, including all discrepancies", async () => {
     render(<CashWorkspace />);
     fireEvent.click(await screen.findByRole("button", { name: "Filtros" }));
+    fireEvent.click(screen.getByRole("button", { name: "Más filtros" }));
     fireEvent.change(screen.getByLabelText("Resultado"), { target: { value: "mixed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar" }));
     await waitFor(() => expect(apiMock.mock.calls.some(([path]) => path.includes("reconciliation_status=mixed"))).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: /Más filtros/ }));
     fireEvent.change(screen.getByLabelText("Resultado"), { target: { value: "discrepancy" } });
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar" }));
     await waitFor(() => expect(apiMock.mock.calls.some(([path]) => path.includes("has_discrepancy=true") && !path.includes("reconciliation_status"))).toBe(true));
   });
 
-  it("keeps the last fund and all actions scoped to the selected register", async () => {
+  it("keeps the latest fund and new cut independent of register filtering and movement selection", async () => {
     const reads = apiMock.getMockImplementation()!;
     apiMock.mockImplementation((path, options) => {
-      if (path === "/cash/registers/6/cut-preview") return Promise.resolve({ ...preview, register: secondaryRegister, session_id: 44, version: 2 });
+      if (path.startsWith("/cash/registers/6/movements?")) return Promise.resolve({ items: [], total: 0, page: 1, page_size: 10 });
       if (path.startsWith("/cash/cuts?") && path.includes("register_id=6")) return Promise.resolve({ items: [{ ...cut, register: secondaryRegister, retained_fund_amount: 99 }], total: 1, page: 1, page_size: 10 });
       return reads(path, options);
     });
     render(<CashWorkspace />);
-    await screen.findByRole("button", { name: /Nuevo corte/ });
-    fireEvent.change(screen.getByLabelText("Caja", { selector: "select" }), { target: { value: "6" } });
-    await waitFor(() => expect(screen.getByText("Fondo de caja registrado por", { exact: false }).parentElement).toHaveTextContent(/99\.00/));
+    const toggle = await screen.findByRole("button", { name: "Filtros" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("combobox", { name: "Caja" })).toBeNull();
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "Caja" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Caja" }), { target: { value: "6" } });
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+    expect(await screen.findByRole("cell", { name: secondaryRegister.name })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Último fondo de caja" }).closest("section")).toHaveTextContent("En Caja Principal por Claudio Rey");
+    fireEvent.click(screen.getByRole("tab", { name: "Entradas y retiros de efectivo" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Caja" }), { target: { value: "6" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Cortes de caja" }));
+    expect(screen.getByRole("button", { name: "Quitar filtro Caja" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /Nuevo corte/ }));
     const drawer = await screen.findByRole("dialog", { name: "Agregar un corte de caja" });
-    expect(within(drawer).getByText("Caja secundaria")).toBeVisible();
-    expect(apiMock.mock.calls.filter(([path]) => path === "/cash/registers/6/cut-preview")).toHaveLength(2);
+    expect(within(drawer).getByRole("combobox", { name: "Caja" })).toHaveValue("7");
+    expect(apiMock.mock.calls.filter(([path]) => path === "/cash/registers/6/cut-preview")).toHaveLength(0);
+  });
+
+  it("includes an archived register only in history filters, after active options and without duplicates", async () => {
+    const archived = { id: 9, name: "Caja archivada" };
+    const oldCut = { ...cut, id: 90, number: 90, register: archived };
+    const reads = apiMock.getMockImplementation()!;
+    apiMock.mockImplementation((path, options) => {
+      if (!path.startsWith("/cash/cuts?")) return reads(path, options);
+      const query = new URLSearchParams(path.split("?")[1]);
+      if (query.get("register_id") === "9") return Promise.resolve({ items: [oldCut], total: 1, page: 1, page_size: 10 });
+      return Promise.resolve({ items: [cut, oldCut], total: 2, page: 1, page_size: 10, creators: [], registers: [archived, register] });
+    });
+    render(<CashWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "Filtros" }));
+    fireEvent.click(screen.getByRole("button", { name: "Caja" }));
+    const selector = screen.getByRole("combobox", { name: "Caja" });
+    expect(within(selector).getAllByRole("option").map(option => option.textContent)).toEqual([
+      "Selecciona una caja", "Caja secundaria", "Caja Principal", "Caja archivada",
+    ]);
+    fireEvent.change(selector, { target: { value: "9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Abrir corte #3741" })).toBeNull());
+    expect(await screen.findByRole("button", { name: "Abrir corte #90" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /Nuevo corte/ }));
+    const drawer = await screen.findByRole("dialog", { name: "Agregar un corte de caja" });
+    expect(within(drawer).queryByRole("option", { name: archived.name })).toBeNull();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Cancelar" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Entradas y retiros de efectivo" }));
+    expect(within(screen.getByRole("combobox", { name: "Caja" })).queryByRole("option", { name: archived.name })).toBeNull();
+  });
+
+  it("combines cut ID, creator and register on the server, resets pagination and clears empty results", async () => {
+    const reads = apiMock.getMockImplementation()!;
+    const requested: URLSearchParams[] = [];
+    apiMock.mockImplementation((path, options) => {
+      if (!path.startsWith("/cash/cuts?")) return reads(path, options);
+      const query = new URLSearchParams(path.split("?")[1]);
+      requested.push(query);
+      const empty = Boolean(query.get("created_by") && query.get("register_id"));
+      return Promise.resolve({
+        items: empty ? [] : [cut], total: empty ? 0 : 20, page: Number(query.get("page")), page_size: 10,
+        ...(query.has("include_creators") && { creators: [{ id: "persona/2", name: "Leo" }] }),
+      });
+    });
+    render(<CashWorkspace />);
+    const toggle = await screen.findByRole("button", { name: "Filtros" });
+    expect(requested[0].get("register_id")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Página siguiente" }));
+    await waitFor(() => expect(requested.at(-1)?.get("page")).toBe("2"));
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "Id" }));
+    fireEvent.change(screen.getByLabelText("Id del corte"), { target: { value: "3741" } });
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+    await waitFor(() => expect(requested.at(-1)?.get("cut_id")).toBe("3741"));
+    expect(requested.at(-1)?.get("page")).toBe("1");
+    fireEvent.click(screen.getByRole("button", { name: "Creado por" }));
+    expect(screen.getByRole("option", { name: "Leo" })).toBeVisible();
+    fireEvent.change(screen.getByRole("combobox", { name: "Creado por" }), { target: { value: "persona/2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Caja" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Caja" }), { target: { value: "6" } });
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+    expect(await screen.findByText("No se encontraron cortes")).toBeVisible();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(Object.fromEntries(requested.at(-1)!)).toMatchObject({ branch_id: "1", page: "1", cut_id: "3741", created_by: "persona/2", register_id: "6" });
+    expect(screen.getByRole("heading", { name: "Último fondo de caja" }).closest("section")).toHaveTextContent("En Caja Principal por Claudio Rey");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAccessibleName("Filtros (3)");
+    fireEvent.click(screen.getByRole("button", { name: "Remover filtros" }));
+    expect(await screen.findByRole("button", { name: "Abrir corte #3741" })).toBeVisible();
+    expect(toggle).toHaveAccessibleName("Filtros");
+    expect(screen.getByRole("button", { name: "Página anterior" })).toBeDisabled();
+  });
+
+  it("saves the selected drawer register with its own period and counts while retaining the history filter", async () => {
+    tenantMock.context.cash_register_ids = [6, 7, 8];
+    installApiMock({ registers: [register, secondaryRegister, { ...register, id: 8, name: "Inactiva", active: false }, { ...register, id: 9, name: "No asignada" }] });
+    const reads = apiMock.getMockImplementation()!;
+    let attempts = 0;
+    apiMock.mockImplementation((path, options) => {
+      if (path === "/cash/registers/6/cut-preview") {
+        if (++attempts === 1) return Promise.resolve(preview);
+        return Promise.resolve({ ...preview, register: secondaryRegister, session_id: 44, version: 8,
+          opening_fund: 10, has_card_activity: true, pending_order_count: 0, pending_orders: [] });
+      }
+      if (path === "/cash/registers/6/cuts" && options?.method === "POST") return Promise.resolve({ ...cut, register: secondaryRegister });
+      return reads(path, options);
+    });
+    render(<CashWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: /Nuevo corte/ }));
+    const drawer = await screen.findByRole("dialog", { name: "Agregar un corte de caja" });
+    const cash = () => within(drawer).getByLabelText("Monto en efectivo");
+    fireEvent.change(cash(), { target: { value: "50" } });
+    fireEvent.click(within(drawer).getByRole("checkbox", { name: "Omitir pagos pendientes" }));
+    fireEvent.click(within(drawer).getByRole("checkbox", { name: "Nota adicional" }));
+    fireEvent.change(within(drawer).getByLabelText("Detalle de la nota"), { target: { value: "Conteo de Principal" } });
+    const select = within(drawer).getByRole("combobox", { name: "Caja" });
+    expect(within(select).getAllByRole("option")).toHaveLength(2);
+    expect(select).toHaveAccessibleDescription("Selecciona la caja en la que harás el corte de caja.");
+    fireEvent.change(select, { target: { value: "6" } });
+    expect(await within(drawer).findByRole("alert")).toHaveTextContent("No se pudo verificar la caja del corte.");
+    expect(within(drawer).getByRole("button", { name: "Guardar" })).toBeDisabled();
+    expect(within(drawer).queryByLabelText("Monto en efectivo")).toBeNull();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Reintentar" }));
+    expect(await within(drawer).findByLabelText("Monto en efectivo")).toHaveValue(null);
+    expect(within(drawer).getByLabelText("Monto de pagos en tarjeta")).toHaveValue(null);
+    expect(within(drawer).getByLabelText("Fondo de caja")).toHaveValue(10);
+    expect(within(drawer).getByRole("checkbox", { name: "Nota adicional" })).not.toBeChecked();
+    fireEvent.change(cash(), { target: { value: "20" } });
+    fireEvent.change(within(drawer).getByLabelText("Monto de pagos en tarjeta"), { target: { value: "30" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Guardar" }));
+    await screen.findByRole("dialog", { name: "#3741 en Caja secundaria" });
+    const writes = apiMock.mock.calls.filter(([, options]) => options?.method === "POST");
+    expect(writes).toHaveLength(1);
+    expect(writes[0][0]).toBe("/cash/registers/6/cuts");
+    expect(JSON.parse(writes[0][1].body)).toMatchObject({
+      cash_counted: 20, card_counted: 30, retained_fund: 10, denominations: null, note: null,
+      expected_session_id: 44, expected_version: 8, ignore_pending_orders: false,
+    });
+    expect(screen.queryByRole("combobox", { name: "Caja" })).toBeNull();
+    expect(apiMock.mock.calls.filter(([path]) => path.startsWith("/cash/cuts?")).every(([path]) => !path.includes("register_id="))).toBe(true);
+  });
+
+  it("ignores an older register preview after selecting another register", async () => {
+    const reads = apiMock.getMockImplementation()!;
+    let finishRead!: (value: typeof preview) => void;
+    apiMock.mockImplementation((path, options) => path === "/cash/registers/6/cut-preview"
+      ? new Promise(resolve => { finishRead = resolve; }) : reads(path, options));
+    render(<CashWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: /Nuevo corte/ }));
+    const drawer = await screen.findByRole("dialog", { name: "Agregar un corte de caja" });
+    const select = within(drawer).getByRole("combobox", { name: "Caja" });
+    fireEvent.change(select, { target: { value: "6" } });
+    expect(within(drawer).getByText("Consultando el período de la caja...")).toBeVisible();
+    expect(within(drawer).getByRole("button", { name: "Guardar" })).toBeDisabled();
+    fireEvent.change(select, { target: { value: "7" } });
+    await within(drawer).findByLabelText("Monto en efectivo");
+    await act(async () => finishRead({ ...preview, register: secondaryRegister, opening_fund: 80 }));
+    expect(select).toHaveValue("7");
+    expect(within(drawer).getByLabelText("Fondo de caja")).toHaveValue(5);
+    expect(within(drawer).getByLabelText("Resumen del conteo")).toHaveTextContent("Información contada en Caja Principal");
   });
 
   it("labels a card refund by its actual method and shows per-method zero as Sin diferencia", async () => {
@@ -558,6 +714,8 @@ it("checks register and branch access before opening a linked cut", async () => 
     installApiMock({ registers: [secondaryRegister, register] });
     render(<MemoryRouter initialEntries={["/caja?register_id=99&cut_id=18"]}><Workspace /></MemoryRouter>);
     expect(await screen.findByText("El enlace no identifica un corte y una caja válidos.")).toBeVisible();
+    fireEvent.click(await screen.findByRole("button", { name: "Filtros" }));
+    fireEvent.click(screen.getByRole("button", { name: "Caja" }));
     expect(screen.queryByRole("option", { name: "Caja secundaria" })).toBeNull();
     expect(await screen.findByRole("option", { name: "Caja Principal" })).toBeVisible();
     expect(apiMock.mock.calls.some(([path]) => path === "/cash/cuts/18")).toBe(false);

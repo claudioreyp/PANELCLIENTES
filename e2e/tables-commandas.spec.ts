@@ -1299,8 +1299,14 @@ test("opens an occupied table directly and reflects a completed command as prepa
   }
 });
 
+async function dismissPrintNotices(page: Page) {
+  const printNotice = page.getByRole("button", { name: "Cerrar aviso de impresión" }).first();
+  await page.addLocatorHandler(printNotice, () => printNotice.click());
+}
+
 test("prints each new table command and the complete account only at each real close", async ({ page }) => {
   const mock = await mockTablesAndCommandasApi(page, { seedTable: true, automaticPrinting: true });
+  await dismissPrintNotices(page);
   await page.goto("/pedidos");
   await activateOrdersTab(page, "Panel de mesas");
   await page.locator(".tables-workspace button:visible").filter({ hasText: "Mesa 1" }).first().click();
@@ -1367,6 +1373,7 @@ test("prints each new table command and the complete account only at each real c
 });
 
 test("opens, reopens and pays a table while its command remains in kitchen", async ({ page }, testInfo) => {
+  await dismissPrintNotices(page);
   const mock = await mockTablesAndCommandasApi(page, { seedTable: true });
   await page.goto("/pedidos");
   await activateOrdersTab(page, "Panel de mesas");

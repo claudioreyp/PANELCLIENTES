@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "../lib/api";
 import { useBranchRealtime } from "../lib/hooks";
+import { MANUAL_PRINT_EVENT, type ManualPrintEvent } from "../lib/print-events";
 import type { OrderDetail, RestaurantTable } from "../types";
 import { OrdersPage } from "./Orders";
 
@@ -253,6 +254,8 @@ describe("table cancellation reason", () => {
 
 describe("confirmed table checkout", () => {
   it.each(["wrapped", "flat"].flatMap((format) => ["failed", "stale"].map((reload) => ({ format, reload }))))("applies $format start/reopen responses before a $reload detail reload", async ({ format, reload }) => {
+    tenant.context.role = "cashier";
+    tenant.context.cash_register_ids = [5, 7];
     let saved = order(1);
     const reads = mockReads({ detail: async () => { if (saved.version > 1 && reload === "failed") throw new Error("Read offline"); return order(1); } });
     vi.mocked(api).mockImplementation(async (path, options) => {
@@ -272,7 +275,9 @@ describe("confirmed table checkout", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cerrar mesa" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Cobrar mesa" })).toBeEnabled());
     const writes = vi.mocked(api).mock.calls.filter(([, options]) => options?.method === "POST");
-    expect(writes.map(([, options]) => JSON.parse(String(options?.body)).expected_version)).toEqual([1, 2, 3]);
+    expect(writes.map(([, options]) => JSON.parse(String(options?.body)))).toEqual([
+      { expected_version: 1, defer_register: true }, { expected_version: 2 }, { expected_version: 3, defer_register: true },
+    ]);
     expect(new Set(writes.map(([, options]) => options?.idempotencyKey)).size).toBe(3);
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -407,6 +412,7 @@ describe("table payment from the orders panel", () => {
   function installReads(current: () => OrderDetail) {
     const reads = mockReads({ detail: () => current() });
     return async (path: string) => {
+      if (path === "/cash/registers?branch_id=1") return [{ id: 5, branch_id: 1, name: "Principal", active: true }];
       if (path.startsWith("/orders/workspace?")) return {
         ...await reads(path), items: [{ ...current(), item_count: 1, requires_review: false }], total: 1,
       };
@@ -429,17 +435,20 @@ describe("table payment from the orders panel", () => {
 
   it.each(["wrapped", "flat"])("recognizes a table order from Panel de pedidos and uses the confirmed %s checkout version", async (format) => {
     tenant.branch = { id: 1, accepted_payment_methods: ["yape"] };
+    tenant.context.role = "cashier";
+    tenant.context.cash_register_ids = [5, 7];
     let saved = order(1);
     const reads = installReads(() => saved);
     vi.mocked(api).mockImplementation(async (path, options) => {
+      if (path === "/cash/registers?branch_id=1") return [{ id: 5, name: "Terraza" }, { id: 7, name: "Principal" }];
       if (!options?.method) return reads(path);
       if (path.endsWith("/table-checkout/start")) {
-        saved = { ...saved, version: 2, checkout_started_at: "2026-10-02T18:00:00Z" };
+        saved = { ...saved, version: 2, checkout_started_at: "2026-10-02T18:00:00Z", checkout_register_id: 7 };
         return format === "wrapped" ? { order: saved } : saved;
       }
       if (path.endsWith("/table-checkout/pay")) {
         expect(JSON.parse(String(options.body))).toEqual({ expected_version: 2,
-          payments: [{ method: "yape", amount: 24, cash_session_id: null, note: null }] });
+          payments: [{ method: "yape", amount: 24, register_id: 7, cash_session_id: null, note: null }] });
         saved = { ...saved, version: 3, paid_amount: 24, remaining_amount: 0, payment_status: "paid", table_released_at: "2026-10-02T18:01:00Z" };
         return { order: saved };
       }
@@ -449,9 +458,13 @@ describe("table payment from the orders panel", () => {
     const detail = await openPanelDetail();
     fireEvent.click(within(detail).getByRole("button", { name: /^Cobrar / }));
     expect(await screen.findByText(/la mesa quedará libre de inmediato/i)).toBeVisible();
+    const selectedRegister = await screen.findByLabelText("Caja del cobro");
+    await within(selectedRegister).findByRole("option", { name: "Principal" });
+    fireEvent.change(selectedRegister, { target: { value: "7" } });
     await selectYapeAndPay();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(mutations().map(([path]) => path)).toEqual(["/orders/700/table-checkout/start", "/orders/700/table-checkout/pay"]);
+    expect(JSON.parse(String(mutations()[0][1]?.body))).toEqual({ expected_version: 1, register_id: 7 });
     expect(screen.getByRole("status")).toHaveTextContent("Mesa cobrada y liberada");
   });
 
@@ -462,12 +475,12 @@ describe("table payment from the orders panel", () => {
     vi.mocked(api).mockImplementation(async (path, options) => {
       if (!options?.method) return reads(path);
       if (path.endsWith("/start")) {
-        saved = { ...saved, version: 2, checkout_started_at: "2026-10-02T18:00:00Z" };
+        saved = { ...saved, version: 2, checkout_started_at: "2026-10-02T18:00:00Z", checkout_register_id: 5 };
         return { order: saved };
       }
       expect(path).toBe("/orders/700/table-checkout/pay");
       expect(JSON.parse(String(options.body))).toEqual({ expected_version: 2,
-        payments: [{ method: "yape", amount: 14, cash_session_id: null, note: null }] });
+        payments: [{ method: "yape", amount: 14, register_id: 5, cash_session_id: null, note: null }] });
       saved = { ...saved, version: 3, paid_amount: 24, remaining_amount: 0, payment_status: "paid", table_released_at: "2026-10-02T18:01:00Z" };
       return { order: saved };
     });
@@ -487,7 +500,7 @@ describe("table payment from the orders panel", () => {
     vi.mocked(api).mockImplementation(async (path, options) => {
       if (!options?.method) return reads(path);
       if (path === "/orders/700/table-checkout/start") {
-        expect(JSON.parse(String(options.body))).toEqual({ expected_version: 1 });
+        expect(JSON.parse(String(options.body))).toEqual({ expected_version: 1, defer_register: true });
         saved = { ...saved, version: 2, checkout_started_at: "2026-10-02T18:00:00Z" };
         return { order: saved };
       }
@@ -527,6 +540,8 @@ describe("table payment from the orders panel", () => {
   });
 
   it.each([null, "2026-10-02T18:00:00Z"])("releases a zero-balance table without another payment (checkout %s)", async (checkout_started_at) => {
+    tenant.context.role = "cashier";
+    tenant.context.cash_register_ids = [5];
     let saved = { ...order(1), checkout_started_at, payment_status: "paid", paid_amount: 24, remaining_amount: 0 };
     const reads = mockReads({ detail: () => saved });
     vi.mocked(api).mockImplementation(async (path, options) => {
@@ -545,6 +560,10 @@ describe("table payment from the orders panel", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.queryByRole("dialog", { name: "Cobrar al cliente" })).toBeNull();
     expect(payCalls()).toHaveLength(1);
+    const starts = mutations().filter(([path]) => path.endsWith("/table-checkout/start"));
+    expect(starts.map(([, options]) => JSON.parse(String(options?.body)))).toEqual(
+      checkout_started_at ? [] : [{ expected_version: 1, defer_register: true }],
+    );
     expect(mutations().some(([path]) => path.endsWith("/payments"))).toBe(false);
     expect(screen.getByRole("status")).toHaveTextContent("Mesa liberada. Se conservaron los pagos ya registrados");
   });
@@ -557,7 +576,7 @@ describe("table payment from the orders panel", () => {
       if (!options?.method) return reads(path);
       if (!path.endsWith("/table-checkout/start")) throw new Error(`Forbidden payment after ${failure}`);
       if (failure === "failed") throw new Error("No se pudo cerrar la cuenta");
-      return { order: { ...saved, version: 2, checkout_started_at: failure === "unconfirmed" ? null : "2026-10-02T18:00:00Z",
+      return { order: { ...saved, version: 2, checkout_register_id: 5, checkout_started_at: failure === "unconfirmed" ? null : "2026-10-02T18:00:00Z",
         ...(failure === "another_order" ? { id: 999 } : {}), ...(failure === "another_branch" ? { branch_id: 2 } : {}) } };
     });
     render(app());
@@ -584,11 +603,11 @@ describe("table payment from the orders panel", () => {
     fireEvent.click(within(detail).getByRole("button", { name: "Cobrar 24 S/" }));
     await selectYapeAndPay();
     await waitFor(() => expect(mutations()).toHaveLength(1));
-    saved = { ...saved, version: 3, checkout_started_at: "2026-10-02T18:00:00Z", paid_amount: 10,
+    saved = { ...saved, version: 3, checkout_started_at: "2026-10-02T18:00:00Z", checkout_register_id: 5, paid_amount: 10,
       payment_status: "partial", remaining_amount: 14 };
     await act(async () => { for (const [, refresh] of vi.mocked(useBranchRealtime).mock.calls) refresh(); });
     await waitFor(() => expect(screen.getByRole("dialog", { name: "Cobrar al cliente" }).querySelector("header > strong")).toHaveTextContent(/14/));
-    await act(async () => finishStart({ order: { ...order(1), version: 2, checkout_started_at: "2026-10-02T18:00:00Z" } }));
+    await act(async () => finishStart({ order: { ...order(1), version: 2, checkout_started_at: "2026-10-02T18:00:00Z", checkout_register_id: 5 } }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/saldo/i);
     expect(screen.queryByRole("dialog", { name: "Cobrar al cliente" })).toBeNull();
     expect(payCalls()).toHaveLength(0);
@@ -605,7 +624,7 @@ describe("table payment from the orders panel", () => {
     vi.mocked(api).mockImplementation(async (path, options) => {
       if (!options?.method) return reads(path);
       if (path.endsWith("/start")) {
-        saved = { ...saved, version: 2, checkout_started_at: "2026-10-02T18:00:00Z" };
+        saved = { ...saved, version: 2, checkout_started_at: "2026-10-02T18:00:00Z", checkout_register_id: 5 };
         return { order: saved };
       }
       if (path.endsWith("/pay")) {
@@ -638,7 +657,7 @@ describe("table payment from the orders panel", () => {
       if (!options?.method) return reads(path);
       if (path.endsWith("/start")) {
         if (++attempts === 1) throw new Error("Respuesta de cierre perdida");
-        saved = { ...saved, version: 2, checkout_started_at: "2026-10-02T18:00:00Z" };
+        saved = { ...saved, version: 2, checkout_started_at: "2026-10-02T18:00:00Z", checkout_register_id: 5 };
         return { order: saved };
       }
       expect(path).toBe("/orders/700/table-checkout/pay");
@@ -675,7 +694,7 @@ describe("table payment from the orders panel", () => {
     await waitFor(() => expect(mutations()).toHaveLength(1));
     tenant.branch = { id: 2, accepted_payment_methods: ["yape"] };
     view.rerender(app());
-    await act(async () => complete({ order: { ...order(1), version: 2, checkout_started_at: "2026-10-02T18:00:00Z" } }));
+    await act(async () => complete({ order: { ...order(1), version: 2, checkout_started_at: "2026-10-02T18:00:00Z", checkout_register_id: 5 } }));
     expect(payCalls()).toHaveLength(0);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("status")).toBeNull();
@@ -684,6 +703,26 @@ describe("table payment from the orders panel", () => {
 });
 
 describe("staff order panels", () => {
+  type Register = { id: number; name: string; active?: boolean; branch_id?: number };
+  const sendAccount = "Enviar cuenta a caja";
+  const billRequests = () => vi.mocked(api).mock.calls.filter(([, options]) => options?.method === "POST");
+
+  function mockWaiterRegisters(load: () => Register[] | Promise<Register[]>) {
+    tenant.context.role = "waiter";
+    tenant.context.cash_register_ids = [5, 7, 8];
+    let saved = order(1);
+    const reads = mockReads({ detail: (id) => id === saved.id ? saved : order(id / 700) });
+    vi.mocked(api).mockImplementation(async (path, options) => {
+      if (path === "/cash/registers?branch_id=1") return load();
+      if (path === "/orders/700/table-checkout/start" && options?.method === "POST") {
+        saved = { ...saved, version: 2, checkout_started_at: "2026-11-20T12:20:00Z",
+          checkout_register_id: JSON.parse(String(options.body)).register_id };
+        return { order: saved };
+      }
+      return reads(path);
+    });
+  }
+
   it("opens kitchen directly and ignores a commercial order deep link", async () => {
     tenant.context.role = "kitchen";
     vi.mocked(api).mockResolvedValue({ items: [], total: 0, active_count: 0, page: 1, page_size: 12 });
@@ -696,19 +735,9 @@ describe("staff order panels", () => {
   });
 
   it("allows a waiter to send a table bill to an assigned register without opening any financial endpoint", async () => {
-    tenant.context.role = "waiter";
-    tenant.context.cash_register_ids = [5, 7];
-    let saved = order(1);
-    const reads = mockReads({ detail: () => saved });
-    vi.mocked(api).mockImplementation(async (path, options) => {
-      if (path === "/cash/registers?branch_id=1") return [{ id: 5, name: "Terraza" }, { id: 7, name: "Principal" }, { id: 99, name: "Otra" }];
-      if (path === "/orders/700/table-checkout/start") {
-        expect(JSON.parse(String(options?.body))).toEqual({ expected_version: 1, register_id: 7 });
-        saved = { ...saved, version: 2, checkout_started_at: "2026-11-20T12:20:00Z", checkout_register_id: 7 };
-        return { order: saved };
-      }
-      return reads(path);
-    });
+    mockWaiterRegisters(() => [
+      { id: 5, name: "Terraza" }, { id: 7, name: "Principal" }, { id: 8, name: "Inactiva", active: false }, { id: 99, name: "Otra" },
+    ]);
     render(<MemoryRouter initialEntries={["/pedidos?order_id=999"]}><OrdersPage /></MemoryRouter>);
     expect(screen.getAllByRole("tab")).toHaveLength(1);
     await openAccount();
@@ -716,13 +745,95 @@ describe("staff order panels", () => {
     const choose = await screen.findByRole("dialog", { name: "Enviar cuenta a caja" });
     const select = await within(choose).findByLabelText("Caja asignada");
     expect(within(select).queryByRole("option", { name: "Otra" })).toBeNull();
+    expect(within(select).queryByRole("option", { name: "Inactiva" })).toBeNull();
+    expect(billRequests()).toHaveLength(0);
     expect(within(choose).getByRole("button", { name: "Enviar cuenta" })).toBeDisabled();
     fireEvent.change(select, { target: { value: "7" } });
     fireEvent.click(within(choose).getByRole("button", { name: "Enviar cuenta" }));
     expect(await screen.findByRole("button", { name: "Cuenta enviada a caja" })).toBeDisabled();
+    expect(billRequests()).toHaveLength(1);
+    expect(JSON.parse(String(billRequests()[0][1]?.body))).toEqual({ expected_version: 1, register_id: 7 });
     expect(screen.queryByRole("button", { name: /cobrar/i })).toBeNull();
+    const print = vi.fn((event: Event) => {
+      event.preventDefault();
+      (event as CustomEvent<ManualPrintEvent>).detail.done();
+    });
+    window.addEventListener(MANUAL_PRINT_EVENT, print, { once: true });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Imprimir cuenta" }));
+      await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+      const request = (print.mock.calls[0][0] as CustomEvent<ManualPrintEvent>).detail;
+      expect(request).toMatchObject({ branchId: 1, orderId: 700, orderVersion: 2 });
+      expect(request.ticketId).toBeUndefined();
+    } finally {
+      window.removeEventListener(MANUAL_PRINT_EVENT, print);
+    }
     const paths = vi.mocked(api).mock.calls.map(([path]) => path);
     expect(paths).not.toContain("/orders/999/detail");
     expect(paths.some(path => /payments|checkout\/pay|cash\/sessions|cash\/cuts|agent-attention|orders\/workspace/.test(path))).toBe(false);
+  });
+
+  it("sends directly when only one active assigned register remains", async () => {
+    let resolveRegisters!: (value: Register[]) => void;
+    const load = vi.fn(() => new Promise<Register[]>(resolve => { resolveRegisters = resolve; }));
+    mockWaiterRegisters(load);
+    render(app());
+    const account = (await openAccount())!;
+    expect(load).not.toHaveBeenCalled();
+    fireEvent.click(within(account).getByRole("button", { name: sendAccount }));
+    await waitFor(() => expect(load).toHaveBeenCalled());
+    expect(screen.queryByRole("dialog", { name: sendAccount })).toBeNull();
+    expect(billRequests()).toHaveLength(0);
+    await act(async () => resolveRegisters([
+      { id: 5, name: "Cerrada", active: false }, { id: 99, name: "Sin asignar" },
+      { id: 8, name: "Otra sucursal", branch_id: 2 }, { id: 7, name: "Principal", active: true, branch_id: 1 },
+    ]));
+    expect(await screen.findByRole("button", { name: "Cuenta enviada a caja" })).toBeDisabled();
+    expect(screen.queryByRole("dialog", { name: sendAccount })).toBeNull();
+    expect(billRequests().map(([path, options]) => [path, JSON.parse(String(options?.body))])).toEqual([
+      ["/orders/700/table-checkout/start", { expected_version: 1, register_id: 7 }],
+    ]);
+  });
+
+  it.each(["empty", "offline"])("keeps the account open and allows a new attempt after an %s register list", async (scenario) => {
+    const load = vi.fn<() => Promise<Register[]>>();
+    if (scenario === "empty") load.mockResolvedValueOnce([{ id: 5, name: "Cerrada", active: false }, { id: 99, name: "Otra" }]);
+    else load.mockRejectedValueOnce(new Error("Consulta de cajas sin conexión"));
+    load.mockResolvedValue([{ id: 8, name: "Principal" }]);
+    mockWaiterRegisters(load);
+    render(app());
+    const account = (await openAccount())!;
+    fireEvent.click(within(account).getByRole("button", { name: sendAccount }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/caja/i);
+    expect(account).toBeVisible();
+    expect(billRequests()).toHaveLength(0);
+    fireEvent.click(within(account).getByRole("button", { name: sendAccount }));
+    expect(await screen.findByRole("button", { name: "Cuenta enviada a caja" })).toBeDisabled();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(billRequests()).toHaveLength(1);
+    expect(JSON.parse(String(billRequests()[0][1]?.body))).toEqual({ expected_version: 1, register_id: 8 });
+  });
+
+  it.each(["reopened table", "changed branch"])("ignores an earlier register lookup after a %s", async (change) => {
+    let resolveRegisters!: (value: Register[]) => void;
+    const load = vi.fn(() => new Promise<Register[]>(resolve => { resolveRegisters = resolve; }));
+    mockWaiterRegisters(load);
+    const view = render(app());
+    fireEvent.click(within((await openAccount())!).getByRole("button", { name: sendAccount }));
+    await waitFor(() => expect(load).toHaveBeenCalled());
+    let branchId = 1;
+    if (change === "changed branch") {
+      branchId = 2;
+      tenant.branch = { id: branchId };
+      view.rerender(app());
+    } else {
+      fireEvent.keyDown(document, { key: "Escape" });
+    }
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Cuenta de Mesa 1" })).toBeNull());
+    const current = (await openAccount(branchId))!;
+    await act(async () => resolveRegisters([{ id: 7, name: "Caja anterior" }]));
+    expect(billRequests()).toHaveLength(0);
+    expect(within(current).getByRole("button", { name: sendAccount })).toBeEnabled();
+    expect(screen.queryByRole("dialog", { name: sendAccount })).toBeNull();
   });
 });
