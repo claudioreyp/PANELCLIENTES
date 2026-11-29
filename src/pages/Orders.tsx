@@ -44,6 +44,7 @@ import type { Catalog, KitchenTicket, Order, OrderDetail, OrderItemsMutationResp
 
 type ToastState = { message: string; tone: "success" | "error" } | null;
 type OrdersTab = "orders" | "tables" | "commands";
+type TableRegister = { id: number; name: string; active?: boolean; branch_id?: number };
 type CheckoutResponse = Partial<Order> & { order?: Partial<Order>; table?: RestaurantTable | null };
 function isDefinitiveClientError(value: unknown) {
   if (!value || typeof value !== "object" || !("status" in value)) return false;
@@ -87,7 +88,8 @@ export function OrdersPage() {
     { value: "commands" as const, label: "Comandas digitales", allowed: routes.commands },
   ].filter(tab => tab.allowed);
   const activeTab = tabs.find(tab => tab.value === requestedTab)?.value ?? tabs[0]?.value;
-  const [choosingRegister, setChoosingRegister] = useState(false);
+  const [registerChoices, setRegisterChoices] = useState<TableRegister[] | null>(null);
+  const registerRequest = useRef(0);
   const [tableHistoryOpen, setTableHistoryOpen] = useState(false);
   const [historicalSelection, setHistoricalSelection] = useState(false);
   const historyTriggerRef = useRef<HTMLButtonElement>(null);
@@ -225,7 +227,7 @@ export function OrdersPage() {
       setDetailError(null);
       setSelectedTable(null);
       setTableCheckoutMode(false);
-      setChoosingRegister(false);
+      setRegisterChoices(null);
       setEditingTicket(null);
       setEditingOrder(null);
       setTransferOpen(false);
@@ -466,11 +468,27 @@ export function OrdersPage() {
 
   async function startTableCheckout(registerId?: number) {
     if (!detail || !isCurrentSelection(detail) || working) return;
+    const request = ++registerRequest.current;
+    const stillOpen = () => registerRequest.current === request && isCurrentSelection(detail);
     setWorking(true);
     try {
-      const prepared = await prepareTableCheckout(detail, registerId);
-      if (!isCurrentSelection(detail)) return;
-      setChoosingRegister(false);
+      if (!canCollectDetail && registerId == null) {
+        const registers = await api<TableRegister[]>(`/cash/registers?branch_id=${detail.branch_id}`);
+        if (!stillOpen()) return;
+        const available = registers.filter(register => register.active !== false
+          && (register.branch_id == null || register.branch_id === detail.branch_id)
+          && (!allowedRegisterIds || allowedRegisterIds.includes(register.id)));
+        if (!available.length) throw new Error("No tienes cajas activas asignadas en esta sucursal.");
+        if (available.length > 1) {
+          setRegisterChoices(available);
+          return;
+        }
+        registerId = available[0].id;
+      }
+      const destination = registerId == null ? { defer_register: true as const } : { register_id: registerId };
+      const prepared = await prepareTableCheckout(detail, destination);
+      if (!stillOpen()) return;
+      setRegisterChoices(null);
       if (canCollectDetail && prepared.remaining_amount <= 0) {
         await payAndReleaseTable(prepared, []);
         return;
@@ -478,17 +496,18 @@ export function OrdersPage() {
       setToast({ message: registerId ? "Cuenta enviada a caja." : "Mesa cerrada para cobro.", tone: "success" });
       void refreshOrder(detail.id);
     } catch (caught) {
-      if (!isCurrentSelection(detail)) return;
+      if (!stillOpen()) return;
       if (isDefinitiveClientError(caught)) { checkoutIntent.current = null; tablePaymentIntent.current = null; }
       setToast({ message: caught instanceof Error ? caught.message : "No se pudo cerrar la mesa.", tone: "error" });
     } finally {
-      if (isCurrentSelection(detail)) setWorking(false);
+      if (stillOpen()) setWorking(false);
     }
   }
 
-  async function prepareTableCheckout(target: OrderDetail, registerId?: number): Promise<OrderDetail> {
+  async function prepareTableCheckout(target: OrderDetail, destination: { register_id: number } | { defer_register: true }): Promise<OrderDetail> {
     if (target.checkout_started_at) return target;
-    const body = JSON.stringify({ expected_version: target.version, register_id: registerId });
+    const registerId = "register_id" in destination ? destination.register_id : undefined;
+    const body = JSON.stringify({ expected_version: target.version, ...destination });
     checkoutIntent.current = resolveIdempotentIntent(checkoutIntent.current, `${target.id}:table-checkout:start:${target.version}:${registerId ?? ""}`, body);
     const response = await api<CheckoutResponse>(`/orders/${target.id}/table-checkout/start`, {
       method: "POST", idempotencyKey: checkoutIntent.current.key, body: checkoutIntent.current.body,
@@ -626,7 +645,7 @@ export function OrdersPage() {
       setSelectedId(null);
       setSelectedTable(null);
       setTableCheckoutMode(false);
-      setChoosingRegister(false);
+      setRegisterChoices(null);
     } else {
       void refreshDetail(saved.id);
     }
@@ -683,6 +702,7 @@ export function OrdersPage() {
         return;
       }
       if (isTablePayment) {
+        if (selection.registerId == null) throw new Error("Selecciona una caja disponible para cobrar la mesa.");
         let target = detail;
         if (shouldSendToKitchen) {
           const body = JSON.stringify({ expected_version: target.version });
@@ -694,7 +714,7 @@ export function OrdersPage() {
           target = { ...target, ...saved };
           confirmIntent.current = null;
         }
-        target = await prepareTableCheckout(target, selection.registerId);
+        target = await prepareTableCheckout(target, { register_id: selection.registerId });
         if (!isCurrentSelection(detail)) return;
         const payments = selection.plan.payments.map((payment) => ({
           method: payment.method,
@@ -827,7 +847,7 @@ export function OrdersPage() {
       openTableIntents.current.delete(table.id);
       setSelectedTable({ ...table, status: "occupied", active_order_id: order.id });
       setTableCheckoutMode(false);
-      setChoosingRegister(false);
+      setRegisterChoices(null);
       setDetail(null);
       setDetailError(null);
       setSelectedId(order.id);
@@ -850,6 +870,7 @@ export function OrdersPage() {
 
   function closeSelectedOrder() {
     if (cancellationLocked.current) return;
+    registerRequest.current += 1;
     if (routeParams.has("order_id")) {
       const next = new URLSearchParams(routeParams);
       next.delete("order_id");
@@ -980,11 +1001,11 @@ export function OrdersPage() {
       {activeTab === "tables" && <div id="orders-panel-tables" role="tabpanel" aria-labelledby="orders-tab-tables" className="orders-tab-panel">{access.orders && tableHistoryOpen && branch ? <TableHistory key={branch.id} branchId={branch.id} onBack={() => { setTableHistoryOpen(false); window.requestAnimationFrame(() => historyTriggerRef.current?.focus()); }} onOpen={(order) => openOrder(order, true)} /> : <>{access.orders && <div className="tables-history-actions"><button ref={historyTriggerRef} className="button button-secondary" type="button" onClick={() => setTableHistoryOpen(true)}><History aria-hidden="true" /> Ver historial</button></div>}<TablesWorkspace onStartOrder={openTableOrder} onOpenOrder={openExistingTableOrder} /></>}</div>}
       {activeTab === "commands" && <div id="orders-panel-commands" role="tabpanel" aria-labelledby="orders-tab-commands" className="orders-tab-panel"><DigitalCommandBoard branchId={branch?.id} canPrepare={access.prepareCommands} /></div>}
 
-      {selectedId && selectedTable && !choosingRegister && !paymentOpen && !transferOpen && (detail?.id === selectedId && detail.branch_id === branch?.id
-        ? <TableOrderDialog canCollect={canCollectDetail} canSendBill={Boolean(context?.business.modules.cash)} order={detail} table={selectedTable} checkoutMode={tableCheckoutMode} working={working} onClose={closeSelectedOrder} onStartCheckout={() => canCollectDetail && (!allowedRegisterIds || allowedRegisterIds.length === 1) ? void startTableCheckout(allowedRegisterIds?.[0]) : setChoosingRegister(true)} onReopenCheckout={() => void reopenTableCheckout()} onAppend={() => setAppendProductsOpen(true)} onEditTicket={openTicketEditor} onPrintAccount={() => void printOrderDocument()} onPrintTicket={(ticket) => void printOrderDocument(ticket)} onPayment={openPayment} onTransfer={() => void openTransfer()} onCancel={() => void cancelOrder(detail)} />
+      {selectedId && selectedTable && !registerChoices && !paymentOpen && !transferOpen && (detail?.id === selectedId && detail.branch_id === branch?.id
+        ? <TableOrderDialog canCollect={canCollectDetail} canSendBill={Boolean(context?.business.modules.cash)} order={detail} table={selectedTable} checkoutMode={tableCheckoutMode} working={working} onClose={closeSelectedOrder} onStartCheckout={() => void startTableCheckout()} onReopenCheckout={() => void reopenTableCheckout()} onAppend={() => setAppendProductsOpen(true)} onEditTicket={openTicketEditor} onPrintAccount={() => void printOrderDocument()} onPrintTicket={(ticket) => void printOrderDocument(ticket)} onPayment={openPayment} onTransfer={() => void openTransfer()} onCancel={() => void cancelOrder(detail)} />
         : <Modal title={`Cuenta de ${selectedTable.name}`} onClose={closeSelectedOrder}>{detailLoading ? <LoadingState label="Abriendo la mesa..." /> : detailError ? <ErrorState message={detailError} onRetry={() => void refreshDetail(selectedId)} /> : <LoadingState label="Sincronizando la cuenta..." />}</Modal>)}
 
-      {choosingRegister && detail && selectedTable && branch && <SendTableBill branchId={branch.id} allowedIds={context?.cash_register_ids} working={working} onClose={() => { if (!working) setChoosingRegister(false); }} onSend={id => void startTableCheckout(id)} />}
+      {registerChoices && detail && selectedTable && branch && <SendTableBill registers={registerChoices} working={working} onClose={() => { if (!working) setRegisterChoices(null); }} onSend={id => void startTableCheckout(id)} />}
 
       {access.orders && selectedId && !selectedTable && !paymentOpen && !editingOrder && !editingTicket && !appendProductsOpen && <Modal
         title={detail?.id === selectedId ? `Pedido ${orderIdentityText(detail)}` : "Detalle del pedido"}
@@ -1023,7 +1044,7 @@ export function OrdersPage() {
       {appendProductsOpen && detail && catalogResource.data && <OrderProductPicker title={selectedTable ? `Agregar productos a ${selectedTable.name}` : "Agregar productos al pedido"} catalog={catalogResource.data} channel={orderChannelForPicker(detail.channel)} onClose={() => setAppendProductsOpen(false)} onSave={(lines) => void appendProducts(lines)} />}
       {editingTicket && detail && catalogResource.data && <OrderCommandEditor ticket={editingTicket} items={editableTicketItems(detail, editingTicket)} activeItemCount={detail.items.filter(isActiveOrderItem).length} catalog={catalogResource.data} serviceChannel={orderServiceChannel(detail)} busy={working} onClose={() => setEditingTicket(null)} onSave={(operations) => void saveItemRevisions(operations)} />}
       {editingOrder && branch && editingOrder.branch_id === branch.id && <OrderEditDrawer key={`${branch.id}:${editingOrder.id}`} order={editingOrder} branch={branch} onClose={() => setEditingOrder(null)} onSaved={finishOrderEdit} />}
-      {canCollectDetail && paymentOpen && detail && branch && <NewOrderPaymentModal assignedRegisterIds={context?.cash_register_ids} requiredRegisterId={detail.checkout_register_id} branch={branch} total={deliveryPaymentTarget.current?.amount ?? (detail.remaining_amount > 0 ? detail.remaining_amount : detail.total)} busy={working} allowDeferredPayment={false} allowCombinedPayment={!deliveryPaymentTarget.current} allowedMethods={deliveryPaymentTarget.current ? ["cash", "yape"] : undefined} recovering={paymentRecovery} helperText={paymentRecovery ? "El resultado está pendiente de confirmar. Reintenta para recuperar el mismo cobro." : deliveryPaymentTarget.current ? "Registra el dinero del envío recibido por caja. El pago de los productos se conserva." : detail.channel === "dine_in" && detail.table_id && !detail.table_released_at ? "Al cobrar, la mesa quedará libre de inmediato aunque cocina siga preparando sus comandas." : ["draft", "pending_confirmation"].includes(detail.status) ? "Al registrar el pago, el pedido se enviará directamente a cocina." : "El pago quedará registrado en este pedido."} onClose={() => setPaymentOpen(false)} onConfirm={(selection) => void createPayment(selection)} />}
+      {canCollectDetail && paymentOpen && detail && branch && <NewOrderPaymentModal tableCheckout={detail.channel === "dine_in" && Boolean(detail.table_id) && !detail.table_released_at} assignedRegisterIds={context?.cash_register_ids} requiredRegisterId={detail.checkout_register_id} branch={branch} total={deliveryPaymentTarget.current?.amount ?? (detail.remaining_amount > 0 ? detail.remaining_amount : detail.total)} busy={working} allowDeferredPayment={false} allowCombinedPayment={!deliveryPaymentTarget.current} allowedMethods={deliveryPaymentTarget.current ? ["cash", "yape"] : undefined} recovering={paymentRecovery} helperText={paymentRecovery ? "El resultado está pendiente de confirmar. Reintenta para recuperar el mismo cobro." : deliveryPaymentTarget.current ? "Registra el dinero del envío recibido por caja. El pago de los productos se conserva." : detail.channel === "dine_in" && detail.table_id && !detail.table_released_at ? "Al cobrar, la mesa quedará libre de inmediato aunque cocina siga preparando sus comandas." : ["draft", "pending_confirmation"].includes(detail.status) ? "Al registrar el pago, el pedido se enviará directamente a cocina." : "El pago quedará registrado en este pedido."} onClose={() => setPaymentOpen(false)} onConfirm={(selection) => void createPayment(selection)} />}
       {transferOpen && <Modal title="Transferir pedido" className="table-transfer-modal" onClose={() => !working && setTransferOpen(false)}>{transferLoading ? <LoadingState label="Buscando mesas libres..." /> : transferTables.length ? <div className="table-transfer-options"><p>Selecciona la mesa libre que recibirá esta cuenta.</p>{transferTables.map((table) => <button key={table.id} type="button" disabled={working} onClick={() => void transferOrder(table)}><span><strong>{table.name}</strong><small>Capacidad para {table.capacity} personas</small></span><ChevronRight /></button>)}</div> : <EmptyState title="No hay mesas libres" detail="Libera otra mesa o vuelve a intentarlo cuando esté disponible." />}</Modal>}
       {toast && <Toast {...toast} durationMs={toast.tone === "success" ? 4500 : undefined} onDismiss={() => setToast(null)} />}
     </div>
@@ -1031,25 +1052,20 @@ export function OrdersPage() {
 }
 
 
-function SendTableBill({ branchId, allowedIds, working, onClose, onSend }: {
-  branchId: number;
-  allowedIds?: number[] | null;
+function SendTableBill({ registers, working, onClose, onSend }: {
+  registers: TableRegister[];
   working: boolean;
   onClose: () => void;
   onSend: (id: number) => void;
 }) {
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const registers = useQuery(["checkout-registers", branchId], () => api<{ id: number; name: string; active?: boolean }[]>(`/cash/registers?branch_id=${branchId}`));
-  const available = (registers.data || []).filter(register => register.active !== false && (!allowedIds || allowedIds.includes(register.id)));
-  const selected = available.find(register => register.id === selectedId) || (available.length === 1 ? available[0] : undefined);
   return <Modal title="Enviar cuenta a caja" onClose={onClose}>
-    {registers.error ? <ErrorState message={registers.error} onRetry={() => void registers.refresh()} />
-      : registers.loading && !registers.data ? <LoadingState label="Cargando cajas asignadas…" />
-      : !available.length ? <p>No tienes cajas asignadas en esta sucursal.</p>
-      : <label className="cash-register-picker">Caja asignada<select disabled={working} value={selected?.id || ""} onChange={event => setSelectedId(Number(event.target.value))}>
-        <option value="">Elige la caja que recibirá la cuenta</option>
-        {available.map(register => <option key={register.id} value={register.id}>{register.name}</option>)}
-      </select></label>}
-    <footer className="modal-actions"><button className="button button-secondary" disabled={working} onClick={onClose}>Cancelar</button><button className="button button-primary" disabled={working || !selected || Boolean(registers.error)} onClick={() => selected && onSend(selected.id)}>Enviar cuenta</button></footer>
+    <label className="cash-register-picker">Caja asignada
+      <select className="pos-register-select" disabled={working} value={selectedId ?? ""} onChange={event => setSelectedId(Number(event.target.value))}>
+        <option value="" disabled>Elige la caja que recibirá la cuenta</option>
+        {registers.map(register => <option key={register.id} value={register.id}>{register.name}</option>)}
+      </select>
+    </label>
+    <footer className="modal-actions"><button className="button button-secondary" disabled={working} onClick={onClose}>Cancelar</button><button className="button button-primary" disabled={working || !selectedId} onClick={() => selectedId && onSend(selectedId)}>Enviar cuenta</button></footer>
   </Modal>;
 }

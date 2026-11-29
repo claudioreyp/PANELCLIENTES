@@ -369,7 +369,7 @@ export function NewOrderDrawer({ canCollect = true, assignedRegisterIds, branch,
         </section>
       </div>
       {pickerOpen && <OrderProductPicker catalog={catalog} channel={channel} initialLines={cart} onClose={() => setPickerOpen(false)} onSave={(lines) => { setCart(lines); setPickerOpen(false); }} />}
-      {checkoutOpen && checkout && <NewOrderPaymentModal assignedRegisterIds={assignedRegisterIds} branch={branch} total={checkout.total} busy={saving} forceDeferredPayment={checkout.pendingDeliveryQuote || !canCollect} deferredReason={!canCollect ? "El pedido quedará pendiente de cobro." : undefined} onClose={() => {
+      {checkoutOpen && checkout && <NewOrderPaymentModal tableCheckout={channel === "dine_in" && Boolean(table)} assignedRegisterIds={assignedRegisterIds} branch={branch} total={checkout.total} busy={saving} forceDeferredPayment={checkout.pendingDeliveryQuote || !canCollect} deferredReason={!canCollect ? "El pedido quedará pendiente de cobro." : undefined} onClose={() => {
         if (saveIntent.current?.pending) { onError("Falta verificar la creación. Reintenta para recuperar el mismo pedido sin duplicarlo."); return; }
         restoreCheckoutFocus.current = true;
         setCheckout(null);

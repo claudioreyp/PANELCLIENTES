@@ -22,7 +22,8 @@ import { parsePosDate } from "../lib/pos-dates";
 import { checkoutPaymentMethods, paymentMethodLabel, type CheckoutPaymentMethod } from "../lib/order-checkout";
 import { DialogPortal, useDialogSurface } from "../lib/dialog";
 import { useTenant } from "../lib/tenant";
-import { EmptyState, ErrorState, LoadingState, Modal, Money, Toast } from "./ui";
+import { CashCutFilters, emptyCutFilters, type CutFilters } from "./CashCutFilters";
+import { ErrorState, LoadingState, Modal, Money, Toast } from "./ui";
 
 const PAGE_SIZE = 10;
 export const CASH_DENOMINATIONS = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200] as const;
@@ -133,14 +134,11 @@ type PagedResponse<T> = {
   page_size: number;
 };
 
-type CutFilters = {
-  dateFrom: string;
-  dateTo: string;
-  registerId: string;
-  result: string;
+type CutHistory = PagedResponse<CashCutSummary> & {
+  creators?: { id: string; name: string }[];
+  registers?: Pick<CashRegister, "id" | "name">[];
 };
-
-const emptyFilters: CutFilters = { dateFrom: "", dateTo: "", registerId: "", result: "" };
+const emptyCutPage: PagedResponse<CashCutSummary> = { items: [], total: 0, page: 1, page_size: PAGE_SIZE };
 
 function formatMoney(value: number) {
   return new Intl.NumberFormat("es-PE", { style: "currency", currency: "PEN" }).format(Number(value || 0));
@@ -288,6 +286,8 @@ function buildCutQuery(branchId: number, page: number, filters: CutFilters) {
   });
   if (filters.dateFrom) params.set("date_from", filters.dateFrom);
   if (filters.dateTo) params.set("date_to", filters.dateTo);
+  if (filters.cutId) params.set("cut_id", filters.cutId);
+  if (filters.createdBy) params.set("created_by", filters.createdBy);
   if (filters.registerId) params.set("register_id", filters.registerId);
   if (filters.result === "discrepancy") params.set("has_discrepancy", "true");
   else if (filters.result) params.set("reconciliation_status", filters.result);
@@ -379,18 +379,35 @@ function DenominationCalculator({
   );
 }
 
+async function readCutPreview(registerId: number) {
+  const preview = await api<CashCutPreview>(`/cash/registers/${registerId}/cut-preview`);
+  if (preview.register?.id !== registerId) throw new Error("No se pudo verificar la caja del corte.");
+  return preview;
+}
+
 function NewCutDrawer({
-  preview,
+  preview: initialPreview,
+  registers,
   timezone,
   onClose,
   onSaved,
 }: {
   preview: CashCutPreview;
+  registers: CashRegister[];
   timezone: string;
   onClose: () => void;
   onSaved: (detail: CashCutDetail) => void;
 }) {
   const titleId = useId();
+  const registerLabelId = useId();
+  const registerHelpId = useId();
+  const [selectedRegisterId, setSelectedRegisterId] = useState(initialPreview.register.id);
+  const [preview, setPreview] = useState(initialPreview);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const previewRequest = useRef(0);
+  useEffect(() => () => { previewRequest.current++; }, []);
+  const previewReady = !previewLoading && !previewError && selectedRegisterId === preview.register.id;
   const operation = useCashIntent();
   const close = () => { if (!operation.locked) onClose(); };
   const surfaceRef = useDialogSurface(close);
@@ -413,6 +430,31 @@ function NewCutDrawer({
   const pendingOrders = preview.pending_orders || [];
   const pendingOrderCount = preview.pending_order_count ?? pendingOrders.length;
 
+  async function changeRegister(registerId: number) {
+    if (operation.locked || !registers.some(register => register.id === registerId)) return;
+    const request = ++previewRequest.current;
+    setSelectedRegisterId(registerId);
+    setPreviewLoading(true);
+    setPreviewError(null);
+    setFormError(null);
+    try {
+      const next = await readCutPreview(registerId);
+      if (request !== previewRequest.current) return;
+      setPreview(next);
+      setCashCounted((next.has_cash_activity ?? true) ? "" : "0");
+      setCardCounted(next.has_card_activity ? "" : "0");
+      setRetainedFund(String(next.opening_fund || 0));
+      setDenominations(null);
+      setNote("");
+      setIncludeNote(false);
+      setIgnorePending(false);
+    } catch (caught) {
+      if (request === previewRequest.current) setPreviewError(cashErrorMessage(caught));
+    } finally {
+      if (request === previewRequest.current) setPreviewLoading(false);
+    }
+  }
+
   function validate() {
     if (cashPending) return "Ingresa el efectivo contado. Si no hay efectivo, escribe 0.";
     if (cardPending) return "Ingresa el monto contado en tarjeta. Si no hay cobros, escribe 0.";
@@ -429,7 +471,7 @@ function NewCutDrawer({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (operation.busy) return;
+    if (operation.busy || !previewReady) return;
     const validation = validate();
     if (validation) {
       setFormError(validation);
@@ -473,6 +515,21 @@ function NewCutDrawer({
           <form className="cash-cut-form" onSubmit={(event) => void submit(event)}>
             <div className="cash-cut-fields">
               <fieldset disabled={operation.locked} className="cash-operation-fields">
+              <section className="cash-form-section">
+                <label>
+                  <span id={registerLabelId}>Caja</span>
+                  <small id={registerHelpId}>Selecciona la caja en la que harás el corte de caja.</small>
+                  <select className="pos-register-select" aria-labelledby={registerLabelId} aria-describedby={registerHelpId} value={selectedRegisterId} onChange={event => void changeRegister(Number(event.target.value))}>
+                    {registers.map(register => <option key={register.id} value={register.id}>{register.name}</option>)}
+                  </select>
+                </label>
+              </section>
+              {previewLoading && <LoadingState label="Consultando el período de la caja..." />}
+              {previewError && <div className="state-panel state-error" role="alert">
+                <p>{previewError}</p>
+                <button type="button" className="button button-secondary" onClick={() => void changeRegister(selectedRegisterId)}>Reintentar</button>
+              </div>}
+              {previewReady && <>
               {pendingOrderCount > 0 && (
                 <div className="cash-pending-alert" role="alert">
                   <AlertCircle />
@@ -489,15 +546,6 @@ function NewCutDrawer({
                   </div>
                 </div>
               )}
-
-              <section className="cash-form-section">
-                <label>Caja
-                  <select disabled value={preview.register.id}>
-                    <option value={preview.register.id}>{preview.register.name}</option>
-                  </select>
-                  <small>Selecciona la caja en la que harás el corte de caja.</small>
-                </label>
-              </section>
 
               <section className="cash-form-section">
                 <label>Monto en efectivo
@@ -543,10 +591,11 @@ function NewCutDrawer({
                 </label>
                 {includeNote && <label>Detalle de la nota<textarea rows={4} value={note} onChange={(event) => setNote(event.target.value)} /></label>}
               </section>
+              </>}
               </fieldset>
             </div>
 
-            <aside className="cash-blind-summary" aria-label="Resumen del conteo">
+            {previewReady && <aside className="cash-blind-summary" aria-label="Resumen del conteo">
               <h3>Resumen</h3>
               <p>
                 Información contada en {preview.register.name}{preview.period_started_at
@@ -563,13 +612,13 @@ function NewCutDrawer({
                 <span>Efectivo a retirar <strong>{cashPending ? "Pendiente" : formatMoney(Math.max(0, cash - fund))}</strong></span>
               </div>
               <small>Los montos esperados de efectivo y tarjeta se mostrarán después de guardar el corte.</small>
-            </aside>
+            </aside>}
 
             <footer className="cash-drawer-footer">
               <div aria-live="assertive">{formError && <p className="cash-form-error" role="alert"><AlertCircle /> {formError}</p>}{operation.uncertain && <p className="cash-form-error">El resultado está pendiente de confirmar. Reintenta la misma operación antes de salir.</p>}</div>
               <div>
                 <button className="button button-secondary" type="button" disabled={operation.locked} onClick={close}>Cancelar</button>
-                <button className="button button-primary" type="submit" disabled={operation.busy}>{operation.busy ? "Guardando..." : operation.uncertain ? "Reintentar mismo corte" : "Guardar"}</button>
+                <button className="button button-primary" type="submit" disabled={operation.busy || !previewReady}>{operation.busy ? "Guardando..." : operation.uncertain ? "Reintentar mismo corte" : "Guardar"}</button>
               </div>
             </footer>
           </form>
@@ -739,17 +788,19 @@ function CashWorkspaceContent() {
   const [activeTab, setActiveTab] = useState<CashTab>(() => routeParams.get("tab") === "movements" || hasMovementTarget ? "movements" : "cuts");
   const [registers, setRegisters] = useState<CashRegister[]>([]);
   const [selectedRegisterId, setSelectedRegisterId] = useState<number | null>(null);
-  const [preview, setPreview] = useState<CashCutPreview | null>(null);
-  const [cuts, setCuts] = useState<PagedResponse<CashCutSummary>>({ items: [], total: 0, page: 1, page_size: PAGE_SIZE });
-  const [latestCut, setLatestCut] = useState<CashCutSummary | null>(null);
+  const [cutOverview, setCutOverview] = useState<CutHistory>(emptyCutPage);
+  const [overviewLoading, setOverviewLoading] = useState(true);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const [filteredCuts, setFilteredCuts] = useState(emptyCutPage);
+  const [filteredCutsLoading, setFilteredCutsLoading] = useState(false);
+  const [filteredCutsError, setFilteredCutsError] = useState<string | null>(null);
   const [movements, setMovements] = useState<PagedResponse<CashMovement>>({ items: [], total: 0, page: 1, page_size: PAGE_SIZE });
   const [cutPage, setCutPage] = useState(1);
   const [movementPage, setMovementPage] = useState(1);
-  const [filters, setFilters] = useState<CutFilters>(emptyFilters);
+  const [filters, setFilters] = useState<CutFilters>(emptyCutFilters);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterPanelId = useId();
   const [loadingRegisters, setLoadingRegisters] = useState(true);
-  const [loadingCuts, setLoadingCuts] = useState(true);
-  const [loadingPreview, setLoadingPreview] = useState(true);
   const [loadingMovements, setLoadingMovements] = useState(false);
   const [movementError, setMovementError] = useState<string | null>(null);
   const [movementRegisterName, setMovementRegisterName] = useState<string | null>(null);
@@ -777,10 +828,10 @@ function CashWorkspaceContent() {
   const cutTableHintId = `${tabId}-cut-table-hint`;
   const movementTableHintId = `${tabId}-movement-table-hint`;
 
-  const primaryRegister = registers.find((register) => register.active && register.id === selectedRegisterId)
-    || registers.find((register) => register.active && register.is_default)
+  const defaultRegister = registers.find((register) => register.active && register.is_default)
     || registers.find((register) => register.active)
     || null;
+  const primaryRegister = registers.find((register) => register.active && register.id === selectedRegisterId) || defaultRegister;
   const branchId = branch?.id;
   const primaryRegisterId = primaryRegister?.id;
   const loadingTargetRegister = Boolean(assignedIds && loadingRegisters);
@@ -790,6 +841,17 @@ function CashWorkspaceContent() {
   const movementScope = `${branchId}:${movementRegisterId}:${routeMovementId}:${movementPeriod}:${movementPage}`;
   const [loadedMovementScope, setLoadedMovementScope] = useState("");
   const timezone = context?.business.timezone || "America/Lima";
+  const filterCount = Object.values(filters).filter(Boolean).length;
+  const hasCutFilters = filterCount > 0;
+  const showingOverview = cutPage === 1 && !hasCutFilters;
+  const cuts = showingOverview ? cutOverview : filteredCuts;
+  const loadingCuts = showingOverview ? overviewLoading : filteredCutsLoading;
+  const historyError = showingOverview ? overviewError : filteredCutsError;
+  const latestCut = cutOverview.items[0];
+  const historyRegisters = new Map<number, Pick<CashRegister, "id" | "name">>(registers.map(register => [register.id, register]));
+  for (const register of cutOverview.registers || []) {
+    if (!assignedIds || assignedIds.includes(register.id)) historyRegisters.set(register.id, register);
+  }
 
   useEffect(() => {
     setCutTargetError(null);
@@ -815,12 +877,7 @@ function CashWorkspaceContent() {
   }, [branchId, hasCutTarget, routeCutId, routeRegisterId, routeRegisterAllowed, loadingTargetRegister, reloadToken]);
 
   useEffect(() => {
-    setLatestCut(null);
-    setCuts({ items: [], total: 0, page: 1, page_size: PAGE_SIZE });
-    setLoadingCuts(true);
-    setCutPage(1);
     setMovementPage(1);
-    setPreview(null);
     setMovementTotals(null);
     setMovementPeriodId(null);
   }, [primaryRegisterId]);
@@ -839,7 +896,6 @@ function CashWorkspaceContent() {
         if (cancelled) return;
         const allowed = data.filter(register => !assignedIds || assignedIds.includes(register.id));
         setRegisters(allowed);
-        if (!allowed.some((register) => register.active)) setLoadingCuts(false);
         setLoadError(null);
       })
       .catch((caught) => {
@@ -852,50 +908,31 @@ function CashWorkspaceContent() {
   }, [branchId, reloadToken, assignedIds]);
 
   useEffect(() => {
-    if (!primaryRegisterId) {
-      setPreview(null);
-      setLoadingPreview(false);
-      return;
-    }
+    if (!branchId) return;
     let cancelled = false;
-    setLoadingPreview(true);
-    api<CashCutPreview>(`/cash/registers/${primaryRegisterId}/cut-preview`)
+    setOverviewLoading(true);
+    setOverviewError(null);
+    api<CutHistory | CashCutSummary[]>(`/cash/cuts?${buildCutQuery(branchId, 1, emptyCutFilters)}&include_creators=true`)
       .then((data) => {
-        if (!cancelled) setPreview(data);
+        if (!cancelled) setCutOverview(Array.isArray(data) ? normalizePage(data, 1) : data);
       })
-      .catch((caught) => {
-        if (!cancelled) setLoadError(cashErrorMessage(caught));
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingPreview(false);
-      });
+      .catch((caught) => { if (!cancelled) setOverviewError(cashErrorMessage(caught)); })
+      .finally(() => { if (!cancelled) setOverviewLoading(false); });
     return () => { cancelled = true; };
-  }, [primaryRegisterId, reloadToken]);
+  }, [branchId, reloadToken]);
 
   useEffect(() => {
-    if (!branchId || !primaryRegisterId) return;
+    if (!branchId || showingOverview) return;
     let cancelled = false;
-    setLoadingCuts(true);
-    const scopedFilters = { ...filters, registerId: filters.registerId || String(primaryRegisterId || "") };
-    api<PagedResponse<CashCutSummary> | CashCutSummary[]>(`/cash/cuts?${buildCutQuery(branchId, cutPage, scopedFilters)}`)
-      .then((data) => {
-        if (!cancelled) {
-          const normalized = normalizePage(data, cutPage);
-          setCuts(normalized);
-          if (cutPage === 1 && !filters.dateFrom && !filters.dateTo && !filters.result) {
-            setLatestCut(normalized.items[0] || null);
-          }
-          setLoadError(null);
-        }
-      })
-      .catch((caught) => {
-        if (!cancelled) setLoadError(cashErrorMessage(caught));
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingCuts(false);
-      });
+    setFilteredCutsLoading(true);
+    setFilteredCutsError(null);
+    setFilteredCuts(emptyCutPage);
+    api<PagedResponse<CashCutSummary> | CashCutSummary[]>(`/cash/cuts?${buildCutQuery(branchId, cutPage, filters)}`)
+      .then(data => { if (!cancelled) setFilteredCuts(normalizePage(data, cutPage)); })
+      .catch(caught => { if (!cancelled) setFilteredCutsError(cashErrorMessage(caught)); })
+      .finally(() => { if (!cancelled) setFilteredCutsLoading(false); });
     return () => { cancelled = true; };
-  }, [branchId, primaryRegisterId, cutPage, filters, reloadToken]);
+  }, [branchId, showingOverview, cutPage, filters, reloadToken]);
 
   useEffect(() => {
     if (activeTab !== "movements" || !movementRegisterId || invalidMovementTarget) return;
@@ -929,13 +966,17 @@ function CashWorkspaceContent() {
     setReloadToken((value) => value + 1);
   }
 
+  function applyCutFilters(next: CutFilters) {
+    setCutPage(1);
+    setFilters(next);
+  }
+
   async function openCutDrawer() {
-    if (!primaryRegister || openingCut) return;
+    if (!defaultRegister || openingCut) return;
     cutReturnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setOpeningCut(true);
     try {
-      const currentPreview = await api<CashCutPreview>(`/cash/registers/${primaryRegister.id}/cut-preview`);
-      setPreview(currentPreview);
+      const currentPreview = await readCutPreview(defaultRegister.id);
       setCutDrawerPreview(currentPreview);
     } catch (caught) {
       setToast({ message: cashErrorMessage(caught), tone: "error" });
@@ -949,7 +990,6 @@ function CashWorkspaceContent() {
     setOpeningMovement(true);
     try {
       const currentPreview = await api<CashCutPreview>(`/cash/registers/${primaryRegister.id}/cut-preview`);
-      setPreview(currentPreview);
       setMovementPreview(currentPreview);
     } catch (caught) {
       setToast({ message: cashErrorMessage(caught), tone: "error" });
@@ -1008,8 +1048,7 @@ function CashWorkspaceContent() {
   if (loadingRegisters && registers.length === 0) return <LoadingState label="Preparando Caja..." />;
   if (loadError && registers.length === 0) return <ErrorState message={loadError} onRetry={refresh} />;
 
-  const hasCutFilters = Boolean(filters.dateFrom || filters.dateTo || filters.registerId || filters.result);
-  const firstCut = !latestCut && cuts.total === 0 && !hasCutFilters;
+  const firstCut = !overviewError && !latestCut && cuts.total === 0 && !hasCutFilters;
   const loadingInitialCut = loadingCuts && !latestCut && cuts.total === 0 && !hasCutFilters;
 
   return (
@@ -1024,47 +1063,46 @@ function CashWorkspaceContent() {
           <button ref={(node) => { tabRefs.current.movements = node; }} id={movementsTabId} role="tab" type="button" aria-controls={movementsPanelId} aria-selected={activeTab === "movements"} tabIndex={activeTab === "movements" ? 0 : -1} onClick={() => selectTab("movements")} onKeyDown={handleTabKeyDown}>Entradas y retiros de efectivo</button>
         </div>
       </header>
-      {!hasMovementTarget && <label className="cash-register-picker">Caja<select value={primaryRegisterId || ""} disabled={Boolean(cutDrawerPreview || movementPreview || openingCut || openingMovement)} onChange={(event) => { setSelectedRegisterId(Number(event.target.value)); setFilters(emptyFilters); }}>{registers.filter((register) => register.active).map((register) => <option key={register.id} value={register.id}>{register.name}</option>)}</select></label>}
+      {activeTab === "movements" && !hasMovementTarget && <label className="cash-register-picker">Caja<select className="pos-register-select" value={primaryRegisterId || ""} disabled={Boolean(movementPreview || openingMovement)} onChange={(event) => setSelectedRegisterId(Number(event.target.value))}>{registers.filter((register) => register.active).map((register) => <option key={register.id} value={register.id}>{register.name}</option>)}</select></label>}
 
       {activeTab === "cuts" ? (
         <main id={cutsPanelId} className="cash-surface" role="tabpanel" aria-labelledby={cutsTabId} tabIndex={0}>
-          {((loadingPreview && !preview) || loadingInitialCut) ? <LoadingState label="Cargando cortes de caja..." /> : firstCut ? (
+          {loadingInitialCut ? <LoadingState label="Cargando cortes de caja..." /> : firstCut ? (
             <section className="cash-first-cut panel">
               <span className="cash-empty-icon"><Calculator /></span>
               <h2>Realiza tu primer corte de caja a ciegas</h2>
               <p>Un corte de caja es un conteo a ciegas de los cobros registrados para detectar faltantes y prevenir robos.</p>
-              <button className="button button-primary" type="button" disabled={!primaryRegister || openingCut} onClick={() => void openCutDrawer()}><Plus /> {openingCut ? "Preparando..." : "Nuevo corte de caja"}</button>
+              <button className="button button-primary" type="button" disabled={!defaultRegister || openingCut} onClick={() => void openCutDrawer()}><Plus /> {openingCut ? "Preparando..." : "Nuevo corte de caja"}</button>
             </section>
           ) : (
             <>
               {latestCut && (
                 <section className="cash-last-fund panel">
                   <header><h2>Último fondo de caja</h2><p>Saldo inicial de efectivo en caja. Valida que este monto coincida antes de comenzar a operar.</p></header>
-                  <div><span>Fondo de caja registrado por <strong>{latestCut.created_by || "el equipo"}</strong></span><b><Money value={latestCut.retained_fund_amount} /></b></div>
+                  <div><span>En <strong>{registerName(latestCut)}</strong> por <strong>{latestCut.created_by || "el equipo"}</strong></span><b><Money value={latestCut.retained_fund_amount} /></b></div>
                 </section>
               )}
 
               <div className="cash-primary-action">
-                <button className="button button-primary" type="button" disabled={!primaryRegister || openingCut} onClick={() => void openCutDrawer()}><Plus /> {openingCut ? "Preparando..." : "Nuevo corte de caja"}</button>
+                <button className="button button-primary" type="button" disabled={!defaultRegister || openingCut} onClick={() => void openCutDrawer()}><Plus /> {openingCut ? "Preparando..." : "Nuevo corte de caja"}</button>
               </div>
 
               <section className="cash-history panel">
                 <header className="cash-history-toolbar">
                   <div><h2>Historial de cortes</h2><p>Consulta diferencias y responsables de cada conteo.</p></div>
-                  <button className="button button-secondary" type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((value) => !value)}><Filter /> Filtros</button>
+                  <button type="button" className="button button-secondary cash-cut-filter-toggle" aria-expanded={filtersOpen} aria-controls={filterPanelId} onClick={() => setFiltersOpen(open => !open)}>
+                    {filtersOpen ? <X aria-hidden="true" /> : <Filter aria-hidden="true" />} Filtros{!filtersOpen && hasCutFilters ? ` (${filterCount})` : ""}
+                  </button>
                 </header>
-                {filtersOpen && (
-                  <div className="cash-filters">
-                    <label>Desde<input type="date" value={filters.dateFrom} onChange={(event) => { setCutPage(1); setFilters((current) => ({ ...current, dateFrom: event.target.value })); }} /></label>
-                    <label>Hasta<input type="date" value={filters.dateTo} onChange={(event) => { setCutPage(1); setFilters((current) => ({ ...current, dateTo: event.target.value })); }} /></label>
-                    <label>Resultado<select value={filters.result} onChange={(event) => { setCutPage(1); setFilters((current) => ({ ...current, result: event.target.value })); }}><option value="">Todos</option><option value="balanced">Sin diferencia</option><option value="discrepancy">Con cualquier diferencia</option><option value="surplus">Con sobrante</option><option value="shortage">Con faltante</option><option value="mixed">Con diferencias por método</option></select></label>
-                    <button className="button button-ghost" type="button" onClick={() => { setCutPage(1); setFilters(emptyFilters); }}>Limpiar</button>
-                  </div>
-                )}
+                <div id={filterPanelId} hidden={!filtersOpen}>
+                  {filtersOpen && <CashCutFilters filters={filters} onChange={applyCutFilters}
+                    registers={Array.from(historyRegisters.values())} creators={(cutOverview.creators || []).map(creator => ({ value: creator.id, label: creator.name }))}
+                    creatorsLoading={overviewLoading} creatorsError={overviewError} onRetryCreators={refresh} />}
+                </div>
 
                 <p id={cutTableHintId} className="cash-table-scroll-hint">En pantallas pequeñas, cada fila muestra todos sus datos.</p>
                 <div className="cash-table-scroll" role="region" aria-label="Historial de cortes desplazable" aria-describedby={cutTableHintId} tabIndex={0}>
-                  <table className="data-table cash-history-table">
+                  {cuts.items.length > 0 && <table className="data-table cash-history-table">
                     <thead><tr><th>Corte</th><th>Fecha</th><th>Caja</th><th>Creado por</th><th>Resultado</th><th>Total esperado</th></tr></thead>
                     <tbody>
                       {cuts.items.map((cut) => (
@@ -1078,8 +1116,14 @@ function CashWorkspaceContent() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
-                  {!loadingCuts && cuts.items.length === 0 && <EmptyState title="No hay cortes con estos filtros" detail="Ajusta los filtros para consultar otros períodos." />}
+                  </table>}
+                  {loadingCuts && !cuts.items.length && <LoadingState label="Consultando el historial..." />}
+                  {historyError && <ErrorState message={historyError} onRetry={refresh} />}
+                  {!historyError && !loadingCuts && cuts.items.length === 0 && <div className="empty-state">
+                    <strong>No se encontraron cortes</strong>
+                    <p>Intenta cambiar o remover los filtros para ver más resultados.</p>
+                    {hasCutFilters && <button type="button" className="button button-secondary" onClick={() => applyCutFilters(emptyCutFilters)}>Remover filtros</button>}
+                  </div>}
                 </div>
                 <Pagination page={cutPage} total={cuts.total} onPage={setCutPage} />
               </section>
@@ -1130,11 +1174,11 @@ function CashWorkspaceContent() {
       {cutDrawerPreview && (
         <NewCutDrawer
           preview={cutDrawerPreview}
+          registers={registers.filter(register => register.active)}
           timezone={timezone}
           onClose={closeCutDrawer}
           onSaved={(saved) => {
             setCutDrawerPreview(null);
-            setLatestCut(saved);
             detailReturnFocusRef.current = cutReturnFocusRef.current;
             setDetail(saved);
             setToast({ message: "Corte de caja guardado correctamente.", tone: "success" });
