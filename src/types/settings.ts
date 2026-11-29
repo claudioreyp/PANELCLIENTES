@@ -9,6 +9,7 @@ export type SettingsSectionSlug =
   | "zonas"
   | "cajas"
   | "impresion"
+  | "sunat"
   | "metodos-de-pago"
   | "tiempos-de-entrega"
   | "horarios"
@@ -194,7 +195,21 @@ export type TicketField = {
   enabled: boolean;
 };
 
+export type ReceiptBranding = {
+  logo_source: "branch" | "custom" | "none";
+  custom_logo: string | null;
+  footer: string;
+  boleta_footer: string;
+  factura_footer: string;
+  boleta_subtitle: string;
+  factura_subtitle: string;
+};
+
 export type PrintSettings = VersionedSettings & {
+  receipt_branding?: ReceiptBranding;
+  branch_print_logo?: string | null;
+  branch_logo_status?: "ready" | "available" | "missing" | "unavailable";
+  branch_logo_version?: number;
   advanced_printing: boolean;
   automatic_printing?: boolean;
   operating_system: "windows" | "macos" | "linux" | "unknown";

@@ -69,7 +69,7 @@ function QzStatus({ state, detail }: { state: QzConnectionState; detail?: string
   );
 }
 
-export function PrintingSettings({ branchId, businessName, branchName }: { branchId: number; businessName?: string; branchName?: string }) {
+export function PrintingSettings({ branchId, businessName, branchName, fiscal = false }: { fiscal?: boolean; branchId: number; businessName?: string; branchName?: string }) {
   const path = `/settings/branches/${branchId}/printing`;
   const resource = useSettingsResource(path, fallbackPrinting, "La configuración de impresión se guardó.");
   const enabled = useSettingsEnabled();
@@ -214,7 +214,7 @@ export function PrintingSettings({ branchId, businessName, branchName }: { branc
 
     </div>
     {surface === "configure" && <PrintingConfigurationDialog settings={resource.data} busy={busy} enabled={enabled} error={resource.error} onSave={saveDraft} onClose={closeSurface} validate={validateConfiguration} />}
-    {(surface === "customer" || surface === "kitchen") && <PrintingTemplateEditor settings={resource.data} kind={surface} businessName={businessName} branchName={branchName} busy={busy} enabled={enabled} error={resource.error} onSave={saveDraft} onClose={closeSurface} />}
+    {(surface === "customer" || surface === "kitchen") && <PrintingTemplateEditor fiscal={fiscal} settings={resource.data} kind={surface} businessName={businessName} branchName={branchName} busy={busy} enabled={enabled} error={resource.error} onSave={saveDraft} onClose={closeSurface} />}
     </>
   );
 }

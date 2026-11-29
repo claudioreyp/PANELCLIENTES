@@ -233,11 +233,14 @@ export async function api<T>(path: string, options: RequestInit & { idempotencyK
   return body as T;
 }
 
-export async function apiBlob(path: string): Promise<Blob> {
-  const headers = new Headers(await authHeaders());
-  const response = await request(`${API_BASE}${path}`, { headers });
+export async function apiBlob(path: string, options: RequestInit = {}): Promise<Blob> {
+  const headers = new Headers(options.headers);
+  Object.entries(await authHeaders()).forEach(([key, value]) => headers.set(key, value));
+  if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  const response = await request(`${API_BASE}${path}`, { ...options, headers });
   if (!response.ok) {
-    const body = await response.text();
+    const body = response.headers.get("content-type")?.includes("application/json")
+      ? await response.json().catch(() => null) : await response.text();
     const error = humanizeApiError(body || `Error HTTP ${response.status}`, response.status);
     throw new ApiError(error.message, response.status, body, error.code);
   }

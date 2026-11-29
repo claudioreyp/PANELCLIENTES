@@ -1,3 +1,4 @@
+import { OrderReceipts } from "../fiscal/OrderReceipts";
 import { ArrowLeft, CircleX, Printer } from "lucide-react";
 import { useDeferredValue, useEffect, useState } from "react";
 import { useBranchRealtime, usePolling } from "../lib/hooks";
@@ -36,12 +37,13 @@ export function HistoricalOrderContent({ order, busy, onPrint, onPrintTicket }: 
   const cancelled = order.status === "cancelled";
   const units = order.items.filter(isActiveOrderItem).reduce((sum, item) => sum + item.quantity, 0);
   const source = order.source === "pos" ? "Punto de venta" : ["public_store", "public_menu"].includes(order.source) ? "Menú digital" : ["agent", "integration", "n8n", "whatsapp_agent", "whatsapp"].includes(order.source) ? "WhatsApp" : "Otro origen";
-  return <div className="historical-order-content">
+  return <OrderReceipts order={order} onPrint={onPrint} disabled={busy || cancelled}>{({ print, history }) => <div className="historical-order-content">
     {cancelled && <div className="history-cancellation" role="note"><CircleX aria-hidden="true" /><div><strong>Este pedido fue cancelado</strong><p>{order.cancellation_reason?.trim() || "Motivo no registrado"}</p></div></div>}
     <div className="history-order-reference"><time dateTime={order.created_at}>{formatPosDate(order.created_at, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</time><OrderIdentity {...order} /></div>
     <div className="history-order-meta"><span>{units} {units === 1 ? "producto" : "productos"}</span><span className="history-table-label">{order.table_context?.table_name || "Mesa"}</span><span className="history-source-label">{source}</span></div>
     <OrderCommands order={order} editable={false} busy={busy} readOnly onEdit={() => undefined} onPrint={onPrintTicket} />
     <OrderFinancials order={order} />
-    <footer className="history-print"><button className="button button-secondary" type="button" disabled={busy || cancelled} onClick={onPrint}><Printer aria-hidden="true" /> Imprimir cuenta</button></footer>
-  </div>;
+    {history}
+    <footer className="history-print">{print ?? (<button className="button button-secondary" type="button" disabled={busy || cancelled} onClick={onPrint}><Printer aria-hidden="true" /> Imprimir cuenta</button>)}</footer>
+  </div>}</OrderReceipts>;
 }

@@ -1,3 +1,4 @@
+import { OrderReceipts } from "../fiscal/OrderReceipts";
 import { AgentAttentionPanel } from "./AgentAttentionPanel";
 import { OrderPendingAdditions } from "./OrderPendingAdditions";
 import { ChefHat, ChevronDown, ChevronRight, CircleX, Clipboard, Pencil, ExternalLink, MapPin, MessageCircle, PackageCheck, Plus, Printer, Truck } from "lucide-react";
@@ -60,9 +61,9 @@ export function OrderDetailContent({ order, onRefresh, deliveryExpanded, working
   const canReleaseTable = allowCollection && mayCollectDelivery && canEdit && onReleaseTable && order.channel === "dine_in" && Boolean(order.table_id) && !order.table_released_at && order.remaining_amount === 0 && order.items.some(isActiveOrderItem) && order.status !== "cancelled" && !hasOpenPaymentEvidence(order);
   const additionLabel = agentAdditionLabel(order.recent_agent_addition);
   const source = order.source === "pos" ? "Punto de venta" : order.source === "public_store" ? "Menú digital" : ["agent", "integration", "n8n", "whatsapp_agent", "whatsapp"].includes(order.source) ? "WhatsApp" : order.source;
-  return <div className="order-detail-content">
+  return <OrderReceipts order={order} onPrint={onPrint} disabled={working}>{({ print, history }) => <div className="order-detail-content">
     {order.status === "cancelled" && <section className="order-cancellation-notice" role="note"><CircleX aria-hidden="true" /><div><strong>Este pedido fue cancelado</strong><p>{order.cancellation_reason?.trim() || "Motivo no registrado"}</p></div></section>}
-    <section className="order-detail-summary"><div><span>{formatPosDate(order.created_at, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span><OrderIdentity {...order} /><h3>{order.customer_name || "Cliente sin nombre"}</h3></div><div className="order-detail-top-actions"><button className="button button-secondary" disabled={working} onClick={onPrint}><Printer /> Imprimir pedido</button>{canCollect && order.remaining_amount > 0 && !["closed", "cancelled"].includes(order.status) && !hasOpenPaymentEvidence(order) && <button className="button button-primary" disabled={working || manualPending} aria-describedby={manualPending ? `order-collection-reason-${order.id}` : undefined} onClick={onPayment}>Cobrar <ReceiptAmount value={order.remaining_amount} /></button>}{canReleaseTable && <button className="button button-primary" disabled={working} onClick={onReleaseTable}>Liberar mesa</button>}<OrderActionsMenu floating label="Acciones del pedido" disabled={working} actions={[
+    <section className="order-detail-summary"><div><span>{formatPosDate(order.created_at, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span><OrderIdentity {...order} /><h3>{order.customer_name || "Cliente sin nombre"}</h3></div><div className="order-detail-top-actions">{print ?? (<button className="button button-secondary" disabled={working} onClick={onPrint}><Printer /> Imprimir pedido</button>)}{canCollect && order.remaining_amount > 0 && !["closed", "cancelled"].includes(order.status) && !hasOpenPaymentEvidence(order) && <button className="button button-primary" disabled={working || manualPending} aria-describedby={manualPending ? `order-collection-reason-${order.id}` : undefined} onClick={onPayment}>Cobrar <ReceiptAmount value={order.remaining_amount} /></button>}{canReleaseTable && <button className="button button-primary" disabled={working} onClick={onReleaseTable}>Liberar mesa</button>}<OrderActionsMenu floating label="Acciones del pedido" disabled={working} actions={[
       { label: "Editar pedido", icon: <Pencil />, disabled: !canEdit || !isOrderEditable(order), onSelect: onEdit },
       { label: "Copiar pedido", icon: <Clipboard />, onSelect: onCopy },
       { label: "Revisar impresión automática", icon: <Printer />, disabled: !canEdit, onSelect: () => requestOrderPrinting({ orderId: order.id, branchId: order.branch_id, review: true }) },
@@ -81,7 +82,8 @@ export function OrderDetailContent({ order, onRefresh, deliveryExpanded, working
     <OrderPendingAdditions order={order} onSaved={onRefresh} working={working} />
     <OrderEvidenceHistory order={order} working={working} onReview={onReview} />
     <OrderFinancials order={order} canEditDeliveryFee={mayEditManualFee} working={working} onDeliveryFeeSaved={onRefresh} />
+    {history}
     {onRefresh && !isManualDelivery(order) && <OrderDeliveryFee order={order} onSaved={onRefresh} />}
     {action && canEdit && <section className="order-detail-tools order-detail-tools-actions-only"><button className="button button-primary" disabled={working || Boolean(actionBlock)} aria-describedby={actionBlock ? `order-transition-reason-${order.id}` : undefined} onClick={onAdvance}>{action.kind === "kitchen" ? <ChefHat /> : action.kind === "dispatched" ? <Truck /> : <PackageCheck />}{action.label}<ChevronRight /></button>{actionBlock && <p id={`order-transition-reason-${order.id}`} role="note">{actionBlock}</p>}</section>}
-  </div>;
+  </div>}</OrderReceipts>;
 }

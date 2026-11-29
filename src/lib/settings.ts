@@ -1,4 +1,5 @@
 import { api, ApiError } from "./api";
+import { readReceiptBranding, printLogo, receiptFooter, resolvePrintLogo } from "./receipt-branding";
 import type { ThermalPrintTemplate } from "./thermal-print";
 import type {
   BranchProfileSettings,
@@ -149,6 +150,10 @@ function normalizePrinting(payload: Record<string, unknown>, fallback: unknown) 
     customer_ticket_header_text: typeof customer.header_text === "string" ? customer.header_text : "",
     customer_ticket_footer_enabled: customer.footer_enabled === true,
     customer_ticket_footer_text: typeof customer.footer_text === "string" ? customer.footer_text : "",
+    receipt_branding: isRecord(customer.branding) ? readReceiptBranding(customer.branding) : undefined,
+    branch_print_logo: printLogo(payload.branch_print_logo),
+    branch_logo_status: payload.branch_logo_status,
+    branch_logo_version: payload.branch_logo_version,
     version: numberValue(payload.version, numberValue(base.version)),
   } as Partial<PrintSettings>;
 }
@@ -162,13 +167,16 @@ export function printingTemplate(settings: PrintSettings, kind: "customer" | "ki
     fields: settings.kitchen_ticket_fields,
     font_size: settings.kitchen_ticket_font_size ?? "normal",
   };
+  const logo = resolvePrintLogo(settings);
+  const footer = settings.receipt_branding ? receiptFooter(settings, "nota") : "";
   return {
     fields: settings.customer_ticket_fields,
     font_size: settings.customer_ticket_font_size ?? "normal",
     header_enabled: settings.customer_ticket_header_enabled === true,
     header_text: settings.customer_ticket_header_text ?? "",
-    footer_enabled: settings.customer_ticket_footer_enabled === true,
-    footer_text: settings.customer_ticket_footer_text ?? "",
+    footer_enabled: Boolean(footer) || settings.customer_ticket_footer_enabled === true,
+    footer_text: footer || settings.customer_ticket_footer_text || "",
+    ...(logo ? { logo_data_url: logo } : {}),
   };
 }
 
@@ -319,6 +327,7 @@ function serializePrinting(input: Record<string, unknown>) {
       automatic_printing: input.automatic_printing ?? true,
     },
     customer_ticket_template: {
+      ...(input.receipt_branding ? { branding: input.receipt_branding } : {}),
       fields: input.customer_ticket_fields,
       font_size: input.customer_ticket_font_size,
       header_enabled: input.customer_ticket_header_enabled,
@@ -326,6 +335,8 @@ function serializePrinting(input: Record<string, unknown>) {
       footer_enabled: input.customer_ticket_footer_enabled,
       footer_text: input.customer_ticket_footer_text,
     },
+    ...(input.branch_logo_status === "ready" && input.branch_logo_version
+      ? { prepare_branch_logo_version: input.branch_logo_version } : {}),
     kitchen_ticket_template: { fields: input.kitchen_ticket_fields, font_size: input.kitchen_ticket_font_size },
     expected_version: input.expected_version,
   };

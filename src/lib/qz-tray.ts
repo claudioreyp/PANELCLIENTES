@@ -243,7 +243,7 @@ export const qzBridge = {
   }) {
     return enqueue(async (operation) => {
       const { signal } = options;
-      const { qz } = await connect(options.branchId, signal, () => {}, operation, options.orderId);
+      const { qz, mode } = await connect(options.branchId, signal, () => {}, operation, options.orderId);
       const { printers, details } = await findPrinters(qz, signal);
       if (!printers.includes(options.printerName)) throw new QzError("error", `La impresora ${options.printerName} no está disponible. No se enviará el trabajo a otra impresora.`);
       const incompatible = printerCompatibilityError(details.find((printer) => printer.name === options.printerName), options.printLanguage);
@@ -258,17 +258,27 @@ export const qzBridge = {
         margins: 0, scaleContent: false, colorType: "blackwhite", jobName: options.jobName,
         ...(raw ? { density: rasterWidth / options.paperWidth, encoding: "UTF-8" } : {}),
       });
+      const data = raw ? [
+        { type: "raw", format: "command", flavor: "hex", data: "1B40" },
+        { type: "raw", format: "html", flavor: "plain", data: options.html, options: { language: "ESCPOS", pageWidth: rasterWidth, pageHeight: measurement!.pageHeightDots, dotDensity: "double" } },
+        { type: "raw", format: "command", flavor: "hex", data: ESCPOS_FEED_CUT },
+      ] : [{ type: "pixel", format: "html", flavor: "plain", data: options.html, options: { pageWidth: options.paperWidth } }];
+      if (mode === "signed" && options.html.includes('<img src="data:image/png;base64,')) {
+        // QZ 2.2 signs this envelope. Check branded jobs before they can be
+        // classified as sent, including the SDK's expanded printer options.
+        const native = config as { getOptions?: () => unknown; getPrinter?: () => unknown } | null;
+        const params = { printer: native?.getPrinter?.() ?? { name: options.printerName },
+          options: native?.getOptions?.() ?? { jobName: options.jobName }, data };
+        if (JSON.stringify({ call: "print", params, timestamp: Date.now() }).length > 200_000) {
+          throw new QzError("error", "El comprobante con logo supera el tamaño admitido por QZ Tray.");
+        }
+      }
       signal.throwIfAborted();
       await options.beforeSend();
       signal.throwIfAborted();
       options.onSending();
       // Rejection after invoking print is uncertain: the spooler may already
       // have accepted the document. The dispatcher must not replay it blindly.
-      const data = raw ? [
-        { type: "raw", format: "command", flavor: "hex", data: "1B40" },
-        { type: "raw", format: "html", flavor: "plain", data: options.html, options: { language: "ESCPOS", pageWidth: rasterWidth, pageHeight: measurement!.pageHeightDots, dotDensity: "double" } },
-        { type: "raw", format: "command", flavor: "hex", data: ESCPOS_FEED_CUT },
-      ] : [{ type: "pixel", format: "html", flavor: "plain", data: options.html, options: { pageWidth: options.paperWidth } }];
       await interrupted(qz.print(config, data), signal);
     });
   },

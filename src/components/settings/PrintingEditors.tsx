@@ -1,10 +1,12 @@
 import { ArrowLeft, Eye, SlidersHorizontal, X } from "lucide-react";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useId, useRef, useState, type ReactNode } from "react";
 import { DialogPortal, useDialogSurface } from "../../lib/dialog";
 import { printingTemplate } from "../../lib/settings";
+import { defaultReceiptBranding, receiptFooter, resolvePrintLogo } from "../../lib/receipt-branding";
+import { ReceiptBrandingFields } from "./ReceiptBrandingFields";
 import { renderThermalBody, thermalPrintCss } from "../../lib/thermal-print";
 import { createThermalPrintSample } from "../../lib/thermal-print-sample";
-import type { PrintSettings } from "../../types/settings";
+import type { PrintSettings, ReceiptBranding } from "../../types/settings";
 import { SettingsConfirmDialog, SettingsFeedback, SettingsSwitch } from "./SettingsPrimitives";
 import { useDirtyRegistration } from "./SettingsState";
 
@@ -16,6 +18,9 @@ type EditorProps = {
   onSave: (patch: Partial<PrintSettings>) => Promise<boolean>;
   onClose: () => void;
 };
+
+const FiscalTicketSample = lazy(() => import("../../fiscal/FiscalTicketSample")
+  .then(module => ({ default: module.FiscalTicketSample })));
 
 function changedFields(baseline: Partial<PrintSettings>, draft: Partial<PrintSettings>): Partial<PrintSettings> {
   return Object.fromEntries(Object.entries(draft).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(baseline[key as keyof PrintSettings])));
@@ -87,11 +92,13 @@ export function PrintingConfigurationDialog({ settings, busy, enabled, error, on
   </PrintingSurface>;
 }
 
-export function PrintingTemplateEditor({ settings, kind, busy, enabled, error, onSave, onClose, businessName, branchName }: EditorProps & {
+export function PrintingTemplateEditor({ settings, kind, busy, enabled, error, onSave, onClose, businessName, branchName, fiscal = false }: EditorProps & {
+  fiscal?: boolean;
   kind: "customer" | "kitchen"; businessName?: string; branchName?: string;
 }) {
   const customer = kind === "customer";
   const [baseline] = useState<Partial<PrintSettings>>(() => customer ? {
+    ...(fiscal ? { receipt_branding: settings.receipt_branding ?? defaultReceiptBranding } : {}),
     customer_ticket_font_size: settings.customer_ticket_font_size ?? "normal",
     customer_ticket_fields: settings.customer_ticket_fields,
     customer_ticket_header_enabled: settings.customer_ticket_header_enabled ?? false,
@@ -101,19 +108,36 @@ export function PrintingTemplateEditor({ settings, kind, busy, enabled, error, o
   } : { kitchen_ticket_font_size: settings.kitchen_ticket_font_size ?? "normal", kitchen_ticket_fields: settings.kitchen_ticket_fields });
   const [draft, setDraft] = useState(baseline);
   const [preview, setPreview] = useState(false);
+  const [documentKind, setDocumentKind] = useState<"nota" | "boleta" | "factura">("nota");
+  const [paper, setPaper] = useState<58 | 80>(settings.paper_width_mm);
+  const [loadingLogo, setLoadingLogo] = useState(false);
+  const [applyBranchLogo, setApplyBranchLogo] = useState(false);
+  const branding = draft.receipt_branding ?? defaultReceiptBranding;
+  const resolved = { ...settings, ...draft };
+  const logo = resolvePrintLogo(resolved);
+  function updateBrand(changes: Partial<ReceiptBranding>) {
+    setDraft(previous => ({ ...previous, receipt_branding: { ...(previous.receipt_branding ?? defaultReceiptBranding), ...changes } }));
+  }
   const patch = changedFields(baseline, draft);
+  if (customer && fiscal && settings.branch_logo_status === "available" && branding.logo_source === "branch"
+      && (applyBranchLogo || Object.keys(patch).length > 0)) patch.branch_logo_status = "ready";
   const fontKey = customer ? "customer_ticket_font_size" : "kitchen_ticket_font_size";
   const fieldsKey = customer ? "customer_ticket_fields" : "kitchen_ticket_fields";
   const helpId = useId();
   const headerLength = draft.customer_ticket_header_text?.length ?? 0;
   const footerLength = draft.customer_ticket_footer_text?.length ?? 0;
   const invalidText = customer && (headerLength > 500 || footerLength > 500);
-  const sample = createThermalPrintSample({ businessName, branchName, kitchen: !customer, paperWidth: settings.paper_width_mm, template: printingTemplate({ ...settings, ...draft }, kind) });
-  return <PrintingSurface fullScreen title={customer ? "Ticket para cliente" : "Ticket para cocina/barra"} dirty={Object.keys(patch).length > 0} busy={busy} enabled={enabled} invalid={invalidText} onSave={() => onSave(patch)} onClose={onClose}>
+  const sample = createThermalPrintSample({ businessName, branchName, kitchen: !customer, paperWidth: paper, template: printingTemplate(resolved, kind) });
+  return <PrintingSurface fullScreen title={customer ? "Ticket para cliente" : "Ticket para cocina/barra"} dirty={Object.keys(patch).length > 0} busy={busy} enabled={enabled} invalid={invalidText || loadingLogo || (customer && fiscal && branding.logo_source === "custom" && !branding.custom_logo)} onSave={() => onSave(patch)} onClose={onClose}>
     {(error || invalidText) && <div className="printing-editor-feedback"><SettingsFeedback error={invalidText ? "El encabezado y el pie de página admiten hasta 500 caracteres cada uno. Reduce el texto antes de guardar." : error} /></div>}
     <div className="printing-compact-tabs" aria-label="Vista del editor"><button className={`button ${preview ? "button-secondary" : "button-primary"}`} type="button" aria-pressed={!preview} onClick={() => setPreview(false)}><SlidersHorizontal />Editar</button><button className={`button ${preview ? "button-primary" : "button-secondary"}`} type="button" aria-pressed={preview} onClick={() => setPreview(true)}><Eye />Vista previa</button></div>
+    {customer && fiscal && <div className="receipt-format-bar"><div className="receipt-segments" role="group" aria-label="Tipo de comprobante">
+      {(["nota", "boleta", "factura"] as const).map(type => <button type="button" key={type} aria-pressed={documentKind === type} onClick={() => setDocumentKind(type)}>{type === "nota" ? "Nota de venta" : type === "boleta" ? "Boleta" : "Factura"}</button>)}
+    </div></div>}
     <div className={`printing-editor-layout ${preview ? "shows-preview" : ""}`}>
       <div className="printing-editor-controls">
+        {customer && fiscal && <ReceiptBrandingFields branding={branding} logo={logo} onChange={updateBrand} loading={loadingLogo} setLoading={setLoadingLogo} status={patch.branch_logo_status ?? settings.branch_logo_status} activate={() => setApplyBranchLogo(true)} />}
+        {documentKind === "nota" ? <>
         <label>Tamaño de letra<select aria-label="Tamaño de letra" value={draft[fontKey]} onChange={(event) => setDraft({ ...draft, [fontKey]: event.target.value as "small" | "normal" | "large" })}><option value="small">Chica</option><option value="normal">Normal</option><option value="large">Grande</option></select></label>
         {customer && <>
           <div className="printing-text-option"><label className="printing-checkbox"><input type="checkbox" checked={draft.customer_ticket_header_enabled} onChange={(event) => setDraft({ ...draft, customer_ticket_header_enabled: event.target.checked })} />Encabezado personalizado</label>{draft.customer_ticket_header_enabled && <label>Texto del encabezado<textarea aria-label="Texto del encabezado" rows={4} maxLength={500} aria-invalid={headerLength > 500 || undefined} aria-describedby={`${helpId}-header`} value={draft.customer_ticket_header_text} onChange={(event) => setDraft({ ...draft, customer_ticket_header_text: event.target.value })} /><small id={`${helpId}-header`}>Texto plano, debajo del nombre del negocio. {headerLength}/500 caracteres.</small></label>}</div>
@@ -122,16 +146,20 @@ export function PrintingTemplateEditor({ settings, kind, busy, enabled, error, o
         <details className="printing-disclosure"><summary>Campos avanzados del ticket</summary><div className="settings-switch-list">
           <p>Los productos y sus importes siempre se incluyen. Los documentos anteriores conservan su plantilla.</p>
           {draft[fieldsKey]?.map((field) => <SettingsSwitch key={field.key} label={field.label} checked={field.key === "items" || field.enabled} disabled={field.key === "items"} onChange={(checked) => setDraft({ ...draft, [fieldsKey]: draft[fieldsKey]?.map((item) => item.key === field.key ? { ...item, enabled: checked } : item) })} />)}
-        </div></details>
+        </div></details></> : <section className="receipt-brand-fields">
+          <h3>{documentKind === "boleta" ? "Boleta" : "Factura"} electrónica</h3>
+          <label>Subtítulo opcional<input maxLength={80} value={branding[`${documentKind}_subtitle`]} onChange={event => updateBrand({ [`${documentKind}_subtitle`]: event.target.value })} /></label>
+          <label>Pie de {documentKind}<textarea rows={2} maxLength={500} placeholder="Usar pie general" value={branding[`${documentKind}_footer`]} onChange={event => updateBrand({ [`${documentKind}_footer`]: event.target.value })} /></label>
+        </section>}
       </div>
       <section className="printing-preview-pane" aria-label="Vista previa del ticket">
-        <header><h3>Vista previa</h3><span>{settings.paper_width_mm} mm</span></header>
+        <header><h3>Vista previa</h3>{customer && fiscal ? <div className="receipt-segments receipt-widths" role="group" aria-label="Ancho de vista previa">{([58, 80] as const).map(width => <button key={width} type="button" aria-pressed={width === paper} onClick={() => setPaper(width)}>{width} mm</button>)}</div> : <span>{settings.paper_width_mm} mm</span>}</header>
         <p>Datos de ejemplo. No se imprime ni se registra un pedido.</p>
-        <div className="printing-live-preview">
+        {documentKind === "nota" ? <div className="printing-live-preview">
           <style>{thermalPrintCss.replaceAll(".thermal-document", ".printing-live-preview .thermal-document")}</style>
           {/* The shared renderer escapes every user-provided text value. */}
           <div dangerouslySetInnerHTML={{ __html: renderThermalBody(sample) }} />
-        </div>
+        </div> : <Suspense fallback={<p role="status">Preparando vista previa…</p>}><FiscalTicketSample kind={documentKind} width={paper} businessName={businessName} branchName={branchName} logoDataUrl={logo} footer={receiptFooter(resolved, documentKind)} subtitle={branding[`${documentKind}_subtitle`]} /></Suspense>}
       </section>
     </div>
   </PrintingSurface>;

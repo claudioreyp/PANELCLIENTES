@@ -1,7 +1,9 @@
 import type { KitchenCommandItem, KitchenTicket, OrderDetail, OrderModifierSnapshot } from "../types";
 import { formatPosDate } from "./pos-dates";
+import { printLogo } from "./receipt-branding";
 
 export type ThermalPrintTemplate = {
+  logo_data_url?: string | null;
   fields?: readonly { key: string; enabled: boolean; label?: string }[] | null;
   font_size?: "small" | "normal" | "large";
   header_enabled?: boolean;
@@ -199,7 +201,7 @@ export function renderThermalBody({ order, ticket, businessName, branchName, bra
     : paragraph(sourceDescription(source));
   return `<div class="thermal-document thermal-paper-${width} thermal-font-${fontSize}" lang="es" data-paper-width="${width}">
     <header class="thermal-header">
-      ${test ? '<p class="thermal-test-marker">PRUEBA DE IMPRESION - SIN VALOR COMERCIAL</p>' : ""}
+      ${test ? '<p class="thermal-test-marker">PRUEBA DE IMPRESION - SIN VALOR COMERCIAL</p>' : ""}${!ticket && printLogo(template?.logo_data_url) ? `<img src="${template!.logo_data_url}" alt="Logo del restaurante" style="display:block;width:36mm;height:18mm;object-fit:contain;margin:0 auto 2mm">` : ""}
       ${!ticket && fields.business && text(businessName) ? `<h1 class="thermal-business">${escapeHtml(text(businessName))}</h1>` : ""}
       ${!ticket && template?.header_enabled ? paragraph(template.header_text, "thermal-custom-text thermal-custom-header") : ""}
       ${!ticket && fields.branch && (!fields.business || text(branchName) !== text(businessName)) ? paragraph(branchName) : ""}

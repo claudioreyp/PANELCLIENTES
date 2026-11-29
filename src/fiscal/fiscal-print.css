@@ -1,0 +1,19 @@
+.local-pdf-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.local-pdf-view > a { justify-self: start; }
+.local-pdf-page { overflow: auto; max-height: min(65dvh, 620px); padding: 8px; border: 1px solid var(--line); background: #f5f5f5; }
+.local-pdf-page canvas:not([hidden]) { display: block; width: 100%; height: auto; margin-inline: auto; }
+.local-pdf-view[data-format="ticket58mm"] canvas { max-width: 58mm; }
+.local-pdf-view[data-format="ticket80mm"] canvas { max-width: 80mm; }
+.local-pdf-pages nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.fiscal-ticket-sample { width: 100%; min-width: 0; margin-top: 16px; }
+.fiscal-ticket-sample .local-pdf-page { border: 0; background: transparent; padding: 0; max-height: none; }
+.fiscal-ticket-sample .local-pdf-page canvas:not([hidden]) { box-shadow: 0 1px 6px rgb(0 0 0 / 12%); }
+.fiscal-pdf-selectors { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.fiscal-pdf-selectors > label { display: grid; align-content: start; min-width: 0; gap: 6px; }
+.fiscal-pdf-selectors select { width: 100%; }
+.fiscal-original-only { margin: 0; color: var(--muted); font-size: .875rem; }
+.fiscal-print-error { display: grid; justify-items: start; gap: 8px; }
+.fiscal-print-error p { margin: 0; }
+@media (max-width: 600px) {
+  .fiscal-pdf-selectors { grid-template-columns: minmax(0, 1fr); }
+}

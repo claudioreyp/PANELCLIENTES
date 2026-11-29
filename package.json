@@ -15,6 +15,7 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.57.4",
     "lucide-react": "^0.468.0",
+    "pdfjs-dist": "6.5.438",
     "qrcode": "^1.5.4",
     "qz-tray": "2.2.6",
     "react": "^19.1.1",

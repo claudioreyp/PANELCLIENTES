@@ -4,6 +4,7 @@ import {
   CalendarClock,
   Clock3,
   CreditCard,
+  FileCheck2,
   History,
   MapPinned,
   MessageSquareText,
@@ -15,7 +16,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ComponentType } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { DialogPortal, useDialogSurface } from "../lib/dialog";
 import { allowedSection } from "../lib/staff-access";
@@ -26,11 +27,16 @@ import { BranchSettings, GeneralSettings } from "./settings/GeneralAndBranchSett
 import { PrintingSettings } from "./settings/PrintingSettings";
 import { RegistersSettings, ZonesAndTablesSettings } from "./settings/ResourceSettings";
 import { SchedulesSettings } from "./settings/ScheduleSettings";
-import { SettingsConfirmDialog } from "./settings/SettingsPrimitives";
+import { SettingsConfirmDialog, SettingsSkeleton } from "./settings/SettingsPrimitives";
 import { SettingsStateProvider, type DirtyRegistration } from "./settings/SettingsState";
 import { MembersSettings } from "./settings/TeamAndAuditSettings";
 import { AgentSettings } from "./settings/AgentSettings";
 import { SecurityAuditSettings } from "./settings/SecurityAuditSettings";
+import { canManageFiscal } from "../fiscal/access";
+
+const FiscalSalesGrants = lazy(() => import("../fiscal/FiscalSalesGrants"));
+
+const FiscalSettings = lazy(() => import("../fiscal/FiscalSettings"));
 
 type SectionDefinition = {
   slug: SettingsSectionSlug;
@@ -49,6 +55,7 @@ const settingsSections: SectionDefinition[] = [
   { slug: "zonas", label: "Zonas y mesas", icon: MapPinned },
   { slug: "cajas", label: "Cajas", icon: Banknote },
   { slug: "impresion", label: "Impresión", icon: Printer },
+  { slug: "sunat", label: "SUNAT", icon: FileCheck2 },
   { slug: "agente", label: "Perfil del agente", icon: MessageSquareText, group: "Agente de Whatsapp" },
   { slug: "metodos-de-pago", label: "Métodos de pago", icon: CreditCard },
   { slug: "tiempos-de-entrega", label: "Tiempos de entrega", icon: Clock3 },
@@ -91,7 +98,8 @@ export function SettingsWorkspace() {
   const location = useLocation();
   const navigate = useNavigate();
   const titleId = useId();
-  const sections = settingsSections.filter(section => allowedSection(context, section.slug));
+  const fiscalAccess = canManageFiscal(context, branch?.id);
+  const sections = settingsSections.filter(section => section.slug === "sunat" ? fiscalAccess : allowedSection(context, section.slug));
   const firstSection = sections[0]?.slug;
   const active = sections.some((section) => section.slug === seccion) ? seccion as SettingsSectionSlug : firstSection;
   const [registration, setRegistration] = useState<DirtyRegistration>({ dirty: false, saving: false, save: null });
@@ -135,15 +143,19 @@ export function SettingsWorkspace() {
   const content = (() => {
     switch (active) {
       case "general": return <GeneralSettings />;
+      case "sunat": return <Suspense fallback={<SettingsSkeleton />}><FiscalSettings key={scopeKey} /></Suspense>;
       case "agente": return <AgentSettings />;
       case "sucursal": return <BranchSettings />;
       case "servicios": return <ServiceOptionsSettings />;
       case "delivery": return <DeliverySettingsSection />;
-      case "miembros": return <MembersSettings />;
+      case "miembros": return <div className="settings-section-stack"><MembersSettings />
+        {fiscalAccess && branch && <Suspense fallback={<SettingsSkeleton />}>
+          <FiscalSalesGrants key={scopeKey} branchName={branch.name} />
+        </Suspense>}</div>;
       case "seguridad": return <SecurityAuditSettings />;
       case "zonas": return <ZonesAndTablesSettings branchId={branch?.id || 0} />;
       case "cajas": return <RegistersSettings branchId={branch?.id || 0} />;
-      case "impresion": return <PrintingSettings branchId={branch?.id || 0} businessName={context?.business.name} branchName={branch?.name} />;
+      case "impresion": return <PrintingSettings fiscal={fiscalAccess} branchId={branch?.id || 0} businessName={context?.business.name} branchName={branch?.name} />;
       case "metodos-de-pago": return <PaymentMethodsSettings />;
       case "tiempos-de-entrega": return <DeliveryTimesSettings />;
       case "horarios": return <SchedulesSettings branchId={branch?.id || 0} />;
