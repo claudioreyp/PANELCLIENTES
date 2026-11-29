@@ -211,17 +211,20 @@ export function auditActorName(...values: unknown[]) {
 
 function normalizeAuditEntry(value: unknown): SecurityAuditEntry | null {
   if (!isRecord(value)) return null;
-  const details = isRecord(value.payload) && typeof value.payload.message === "string" ? value.payload.message : null;
+  const payload = isRecord(value.payload) ? value.payload : {};
+  const loginStaffId = value.action === "settings.device.pin_login" ? payload.staff_member_id : undefined;
   return {
     id: numberValue(value.id),
     action: String(value.action || "acción registrada"),
+    actor_id: typeof value.actor_id === "string" ? value.actor_id.trim() || null : null,
     actor_name: auditActorName(value.actor_display_name, value.actor_name),
+    login_staff_id: typeof loginStaffId === "number" && Number.isSafeInteger(loginStaffId) && loginStaffId > 0 ? loginStaffId : undefined,
     occurred_at: String(value.created_at || value.occurred_at || new Date(0).toISOString()),
     branch_name: typeof value.branch_name === "string" ? value.branch_name : null,
     branch_id: typeof value.branch_id === "number" ? value.branch_id : null,
     summary: typeof value.summary === "string" ? value.summary : undefined,
     categories: Array.isArray(value.categories) ? value.categories.filter((category): category is string => typeof category === "string") : [],
-    details,
+    details: typeof payload.message === "string" ? payload.message : null,
   };
 }
 

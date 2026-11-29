@@ -11,6 +11,7 @@ import {
 } from "react";
 import { loadSettings, saveSettings, settingsErrorMessage, settingsIdempotencyKey } from "../../lib/settings";
 import { ApiError } from "../../lib/api";
+import type { SettingsLoadResult } from "../../types/settings";
 
 export type DirtyRegistration = {
   dirty: boolean;
@@ -81,8 +82,9 @@ type RequestLifetime = {
   saving: boolean;
 };
 
-function useRequestLifetime(path: string) {
-  const { scopeKey, enabled } = useContext(SettingsRequestContext);
+function useRequestLifetime(path: string, requested = true) {
+  const { scopeKey, enabled: scopeEnabled } = useContext(SettingsRequestContext);
+  const enabled = requested && scopeEnabled;
   const key = JSON.stringify([scopeKey, path]);
   const identity = useMemo(() => Symbol(`${key}:${enabled}`), [key, enabled]);
   const lifetimeRef = useRef<RequestLifetime | null>(null);
@@ -362,8 +364,12 @@ export type SettingsQuery<T> = {
   reload: (afterMutation?: boolean) => Promise<void>;
 };
 
-export function useSettingsQuery<T>(path: string, fallback: T, options: { keepPreviousData?: boolean } = {}): SettingsQuery<T> {
-  const { key, scopeKey, identity, lifetimeRef, enabled } = useRequestLifetime(path);
+export function useSettingsQuery<T>(path: string | null, fallback: T, options: {
+  keepPreviousData?: boolean;
+  load?: (path: string, fallback: T, current: () => boolean) => Promise<SettingsLoadResult<T>>;
+} = {}): SettingsQuery<T> {
+  const { key, scopeKey, identity, lifetimeRef, enabled } = useRequestLifetime(path ?? "", path !== null);
+  const load = options.load ?? loadSettings;
   const previousScope = useRef(scopeKey);
   const keepPreviousData = Boolean(options.keepPreviousData);
   const fallbackRef = useRef(fallback);
@@ -379,25 +385,25 @@ export function useSettingsQuery<T>(path: string, fallback: T, options: { keepPr
     if (stateRef.current.key !== key) {
       const current = stateRef.current;
       const next = initialResource(key, fallbackRef.current);
-      if (keepPreviousData && previousScope.current === scopeKey && current.available) {
+      if (path && keepPreviousData && previousScope.current === scopeKey && current.available) {
         next.data = current.data;
         next.available = true;
       }
       commit(next);
     }
     previousScope.current = scopeKey;
-  }, [commit, key, keepPreviousData, scopeKey]);
+  }, [commit, key, keepPreviousData, scopeKey, path]);
 
   const reload = useCallback(async (afterMutation = false) => {
     const lifetime = lifetimeRef.current;
-    if (!isCurrent(lifetime, identity, lifetimeRef.current)) return;
+    if (!path || !isCurrent(lifetime, identity, lifetimeRef.current)) return;
     const read = ++lifetime.read;
     if (afterMutation) lifetime.mutation += 1;
     const mutation = lifetime.mutation;
     const valid = () => isCurrent(lifetime, identity, lifetimeRef.current) && lifetime.read === read && lifetime.mutation === mutation;
     commit({ ...stateRef.current, loading: true, error: null });
     try {
-      const result = await loadSettings(path, fallbackRef.current);
+      const result = await load(path, fallbackRef.current, valid);
       if (!valid()) return;
       if (afterMutation && !result.available) commit({ ...stateRef.current, available: false, notice: REFRESH_FAILED });
       else commit({ ...stateRef.current, key, data: result.data, available: result.available, notice: result.message });
@@ -409,7 +415,7 @@ export function useSettingsQuery<T>(path: string, fallback: T, options: { keepPr
     } finally {
       if (valid()) commit({ ...stateRef.current, loading: false });
     }
-  }, [commit, identity, key, lifetimeRef, path]);
+  }, [commit, identity, key, lifetimeRef, path, load]);
 
   const setData = useCallback<React.Dispatch<React.SetStateAction<T>>>((update) => {
     const lifetime = lifetimeRef.current;

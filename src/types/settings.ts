@@ -137,7 +137,9 @@ export type PosDevice = VersionedSettings & {
 export type SecurityAuditEntry = {
   id: number;
   action: string;
+  actor_id?: string | null;
   actor_name: string;
+  login_staff_id?: number;
   occurred_at: string;
   branch_name?: string | null;
   details?: string | null;

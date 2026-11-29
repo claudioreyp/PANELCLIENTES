@@ -62,7 +62,7 @@ const auditDetails: SecurityAuditDetail[] = [
     sections: [], target: null,
   },
   {
-    id: 405, branch_id: 1, actor_name: "Equipo de prueba", occurred_at: "2026-10-04T05:19:00Z",
+    id: 405, branch_id: 1, actor_name: "Usuario 03d21196", occurred_at: "2026-10-04T05:19:00Z",
     summary: "realizó un corte de caja con diferencias",
     fields: [{ label: "ID del corte", value: `#${CUT_ID}` }, { label: "Caja", value: register.name }],
     sections: [{ title: "Efectivo", fields: [{ label: "Diferencia", value: "S/ -67.00" }] },
@@ -73,6 +73,7 @@ const auditDetails: SecurityAuditDetail[] = [
 
 const auditEntries: SecurityAuditEntry[] = auditDetails.map((detail, index) => ({
   id: detail.id, branch_id: detail.branch_id, actor_name: detail.actor_name,
+  actor_id: detail.id === 405 ? "staff:7" : "staff:8",
   branch_name: "Matriz", occurred_at: detail.occurred_at, summary: detail.summary,
   action: ["order.items_revised", "cash.movement_created", "order.items_revised", "order.cancelled", "cash.cut_created"][index],
   categories: [["item_cancellation"], ["cash_withdrawal"], ["amount_reduction"], ["order_cancellation"], ["cash_discrepancy"]][index],
@@ -149,7 +150,8 @@ const test = base.extend<{ flowMock: FlowMock }>({
         return json(route, { detail: "Escritura bloqueada" }, 405);
       }
       if (method !== "GET") return route.fallback();
-      const handled = ["/areas", "/tables", "/orders/workspace", "/kitchen/commands", "/settings/audit", "/cash/registers", `/cash/registers/${REGISTER_ID}/movements`, `/cash/registers/${REGISTER_ID}/cut-preview`].includes(path)
+      if (path === "/agent-attention") return json(route, []);
+      const handled = ["/areas", "/tables", "/orders/workspace", "/kitchen/commands", "/settings/audit", "/settings/members", "/cash/registers", `/cash/registers/${REGISTER_ID}/movements`, `/cash/registers/${REGISTER_ID}/cut-preview`].includes(path)
         || /^\/settings\/audit\/\d+$/.test(path) || /^\/orders\/\d+\/detail$/.test(path) || path === `/cash/cuts/${CUT_ID}`;
       if (!handled) return route.fallback();
       parityMock.reads.push({ method, path, query: url.search });
@@ -173,11 +175,22 @@ const test = base.extend<{ flowMock: FlowMock }>({
         const view = url.searchParams.get("view") || "active";
         return json(route, { items: view === "history" ? [] : detail.tickets, total: view === "history" ? 0 : detail.tickets.length, active_count: detail.tickets.length, page: 1, page_size: 12, view });
       }
+      if (path === "/settings/members") {
+        expect(url.searchParams.get("branch_id")).toBe("1");
+        const items = [
+          { id: 7, first_name: "Chamo", last_name: "Chamo", branch_ids: [1], active: true },
+          { id: 8, first_name: "Equipo de", last_name: "prueba", branch_ids: [1], active: true },
+        ];
+        return json(route, { items, page: 1, page_size: 100, total: items.length });
+      }
       if (path === "/settings/audit") {
+        if (url.searchParams.get("action") === "settings.device.pin_login") {
+          return json(route, { items: [], page: 1, page_size: 100, total: 0 });
+        }
         expect(url.searchParams.get("critical_only")).toBe("true");
         const category = url.searchParams.get("category");
         const rows = [...auditEntries].reverse().filter((entry) => !category || entry.categories?.includes(category));
-        return json(route, { items: rows, total: rows.length, page: 1, page_size: 10 });
+        return json(route, { items: rows, total: rows.length, page: 1, page_size: Number(url.searchParams.get("page_size")) });
       }
       if (path === `/cash/cuts/${CUT_ID}`) return json(route, {
         id: CUT_ID, number: CUT_ID, branch_id: 1, register, status: "closed", closed_at: "2026-10-04T05:19:00Z",
@@ -429,6 +442,32 @@ test("security shows reductions and legacy cancellations without inventing a mis
   expect(flowMock.writes).toEqual([]);
 });
 
+test("security combines and clears the member and action filters", async ({ page }) => {
+  await page.goto("/configuracion/seguridad");
+  const cut = page.getByRole("button", { name: "Chamo Chamo realizó un corte de caja con diferencias" });
+  await expect(cut).toBeVisible();
+  await expect(page.getByRole("button", { name: "Miembro", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Filtros", exact: true }).click();
+  await page.getByRole("button", { name: "Miembro", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Filtrar por Miembro", exact: true });
+  await expect(editor.getByRole("button", { name: "Aplicar" })).toBeDisabled();
+  const bounds = await editor.boundingBox();
+  expect(bounds!.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await editor.getByRole("combobox", { name: "Miembro" }).selectOption({ label: "Chamo Chamo" });
+  await editor.getByRole("button", { name: "Aplicar" }).click();
+  const history = page.getByRole("region", { name: "Historial de seguridad", exact: true });
+  await expect(history.getByRole("button")).toHaveCount(1);
+  await expect(cut).toBeVisible();
+  await page.getByRole("button", { name: "Acción", exact: true }).click();
+  await page.getByRole("combobox", { name: "Acción" }).selectOption({ label: "Retiros de efectivo" });
+  await page.getByRole("button", { name: "Aplicar" }).click();
+  await expect(page.getByText("Sin acciones críticas para mostrar")).toBeVisible();
+  await page.getByRole("button", { name: "Quitar filtros", exact: true }).first().click();
+  await expect(cut).toBeVisible();
+  await expect(history.getByRole("button")).toHaveCount(auditEntries.length);
+});
+
 test("security lists critical cuts by method and follows the exact cut in its register", async ({ page, flowMock }) => {
   const { dialog, entry } = await openAudit(page, 405);
   await captureSurface(page, "securitycut-detail");
@@ -443,5 +482,5 @@ test("security lists critical cuts by method and follows the exact cut in its re
   expect(flowMock.writes).toEqual([]);
   await cut.getByRole("button", { name: "Cerrar", exact: true }).click();
   await page.getByRole("link", { name: "Regresar al historial de seguridad" }).click();
-  await expect(page.getByRole("button", { name: "Equipo de prueba realizó un corte de caja con diferencias", exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Chamo Chamo realizó un corte de caja con diferencias", exact: true })).toBeFocused();
 });

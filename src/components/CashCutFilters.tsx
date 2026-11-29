@@ -1,6 +1,6 @@
 import { ChevronDown, CirclePlus, SlidersHorizontal, X } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import "./CashCutFilters.css";
+import { useId, useRef, useState } from "react";
+import { FilterPopover } from "./FilterPopover";
 
 export type CutFilters = {
   cutId: string;
@@ -84,60 +84,12 @@ function FilterEditor({ field, id, anchor, filters, onChange, onClose, registers
   field: FilterKey; id: string; anchor: HTMLButtonElement; onClose: (restoreFocus?: boolean) => void;
 }) {
   const [draft, setDraft] = useState(filters);
-  const surface = useRef<HTMLFormElement>(null);
   const options = field === "createdBy" ? creators : registers.map(register => ({ value: String(register.id), label: register.name }));
   const isSelect = field === "createdBy" || field === "registerId";
   const creatorUnavailable = field === "createdBy" && (creatorsLoading || Boolean(creatorsError));
   const valid = field === "cutId" ? /^[0-9]+$/.test(draft.cutId) && Number.isSafeInteger(Number(draft.cutId)) && Number(draft.cutId) > 0
     : isSelect ? !creatorUnavailable && options.some(item => item.value === draft[field])
     : !draft.dateFrom || !draft.dateTo || draft.dateFrom <= draft.dateTo;
-
-  useLayoutEffect(() => {
-    const panel = surface.current!;
-    const viewport = window.visualViewport;
-    function position() {
-      const rect = anchor.getBoundingClientRect();
-      const left = (viewport?.offsetLeft ?? 0) + 8;
-      const top = (viewport?.offsetTop ?? 0) + 8;
-      const right = left + (viewport?.width ?? window.innerWidth) - 16;
-      const bottom = top + (viewport?.height ?? window.innerHeight) - 16;
-      panel.style.maxWidth = `${right - left}px`;
-      const below = bottom - rect.bottom - 4;
-      const above = rect.top - top - 4;
-      const flip = panel.scrollHeight > below && above > below;
-      panel.style.maxHeight = `${Math.max(48, flip ? above : below)}px`;
-      panel.style.left = `${Math.max(left, Math.min(rect.left, right - panel.offsetWidth))}px`;
-      const desiredTop = flip ? rect.top - panel.offsetHeight - 4 : rect.bottom + 4;
-      panel.style.top = `${Math.max(top, Math.min(desiredTop, bottom - panel.offsetHeight))}px`;
-    }
-    position();
-    (panel.querySelector<HTMLElement>("input, select:enabled, button:enabled") || panel).focus({ preventScroll: true });
-    window.addEventListener("resize", position);
-    window.addEventListener("scroll", position, true);
-    viewport?.addEventListener("resize", position);
-    viewport?.addEventListener("scroll", position);
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(position) : null;
-    observer?.observe(panel);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", position);
-      window.removeEventListener("scroll", position, true);
-      viewport?.removeEventListener("resize", position);
-      viewport?.removeEventListener("scroll", position);
-    };
-  }, [anchor]);
-
-  useEffect(() => {
-    function outside(event: Event) {
-      if (event.target instanceof Node && !surface.current?.contains(event.target) && !anchor.contains(event.target)) onClose(false);
-    }
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("focusin", outside);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("focusin", outside);
-    };
-  }, [anchor, onClose]);
 
   function commit() {
     if (!valid) return;
@@ -147,40 +99,30 @@ function FilterEditor({ field, id, anchor, filters, onChange, onClose, registers
     onClose();
   }
 
-  return <form ref={surface} id={id} className="cash-cut-popover" role="dialog" tabIndex={-1}
-    aria-label={field === "more" ? labels.more : `Filtrar por ${labels[field]}`}
-    onKeyDown={event => {
-      if (event.key !== "Escape") return;
-      if (window.CSS?.supports?.("selector(:open)") && event.currentTarget.querySelector("select:open")) return;
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
-    }}
-    onSubmit={event => { event.preventDefault(); commit(); }}>
-    <header>{field === "more" ? <strong>{labels.more}</strong> : <>Filtrar por: <strong>{labels[field]}</strong></>}</header>
-    <div className="cash-cut-popover-fields">
-      {field === "cutId" && <input type="number" min="1" step="1" inputMode="numeric" aria-label="Id del corte"
-        value={draft.cutId} onChange={event => setDraft({ ...draft, cutId: event.target.value })} />}
-      {isSelect && <select className="pos-register-select" aria-label={labels[field]} value={draft[field]} disabled={creatorUnavailable || !options.length}
-        onChange={event => setDraft({ ...draft, [field]: event.target.value })}>
-        <option value="" disabled>{creatorUnavailable ? (creatorsLoading ? "Cargando responsables…" : "Sin datos") : !options.length
-          ? (field === "createdBy" ? "Sin responsables" : "Sin cajas") : (field === "createdBy" ? "Selecciona una persona" : "Selecciona una caja")}</option>
-        {options.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
-      </select>}
-      {field === "createdBy" && creatorsError && <div role="alert" className="cash-cut-filter-error">
-        {creatorsError}{onRetryCreators && <button type="button" className="button button-secondary" onClick={onRetryCreators}>Reintentar</button>}
-      </div>}
-      {field === "more" && <>
-        <label>Desde<input type="date" value={draft.dateFrom} max={draft.dateTo || undefined} onChange={event => setDraft({ ...draft, dateFrom: event.target.value })} /></label>
-        <label>Hasta<input type="date" value={draft.dateTo} min={draft.dateFrom || undefined} onChange={event => setDraft({ ...draft, dateTo: event.target.value })} /></label>
-        <label>Resultado<select className="pos-register-select" value={draft.result} onChange={event => setDraft({ ...draft, result: event.target.value })}>
-          <option value="">Todos</option><option value="balanced">Sin diferencia</option><option value="discrepancy">Con cualquier diferencia</option>
-          <option value="surplus">Con sobrante</option><option value="shortage">Con faltante</option><option value="mixed">Con diferencias por método</option>
-        </select></label>
-        {(filters.dateFrom || filters.dateTo || filters.result) && <button className="button button-secondary" type="button"
-          onClick={() => { onChange({ ...filters, dateFrom: "", dateTo: "", result: "" }); onClose(); }}>Limpiar fechas y resultado</button>}
-      </>}
-      <button className="button button-primary" type="submit" disabled={!valid}>Aplicar</button>
-    </div>
-  </form>;
+  return <FilterPopover id={id} anchor={anchor} onClose={onClose} onApply={commit}
+    label={field === "more" ? labels.more : `Filtrar por ${labels[field]}`}
+    title={field === "more" ? <strong>{labels.more}</strong> : <>Filtrar por: <strong>{labels[field]}</strong></>}>
+    {field === "cutId" && <input type="number" min="1" step="1" inputMode="numeric" aria-label="Id del corte"
+      value={draft.cutId} onChange={event => setDraft({ ...draft, cutId: event.target.value })} />}
+    {isSelect && <select className="pos-register-select" aria-label={labels[field]} value={draft[field]} disabled={creatorUnavailable || !options.length}
+      onChange={event => setDraft({ ...draft, [field]: event.target.value })}>
+      <option value="" disabled>{creatorUnavailable ? (creatorsLoading ? "Cargando responsables…" : "Sin datos") : !options.length
+        ? (field === "createdBy" ? "Sin responsables" : "Sin cajas") : (field === "createdBy" ? "Selecciona una persona" : "Selecciona una caja")}</option>
+      {options.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+    </select>}
+    {field === "createdBy" && creatorsError && <div role="alert" className="cash-cut-filter-error">
+      {creatorsError}{onRetryCreators && <button type="button" className="button button-secondary" onClick={onRetryCreators}>Reintentar</button>}
+    </div>}
+    {field === "more" && <>
+      <label>Desde<input type="date" value={draft.dateFrom} max={draft.dateTo || undefined} onChange={event => setDraft({ ...draft, dateFrom: event.target.value })} /></label>
+      <label>Hasta<input type="date" value={draft.dateTo} min={draft.dateFrom || undefined} onChange={event => setDraft({ ...draft, dateTo: event.target.value })} /></label>
+      <label>Resultado<select className="pos-register-select" value={draft.result} onChange={event => setDraft({ ...draft, result: event.target.value })}>
+        <option value="">Todos</option><option value="balanced">Sin diferencia</option><option value="discrepancy">Con cualquier diferencia</option>
+        <option value="surplus">Con sobrante</option><option value="shortage">Con faltante</option><option value="mixed">Con diferencias por método</option>
+      </select></label>
+      {(filters.dateFrom || filters.dateTo || filters.result) && <button className="button button-secondary" type="button"
+        onClick={() => { onChange({ ...filters, dateFrom: "", dateTo: "", result: "" }); onClose(); }}>Limpiar fechas y resultado</button>}
+    </>}
+    <button className="button button-primary" type="submit" disabled={!valid}>Aplicar</button>
+  </FilterPopover>;
 }

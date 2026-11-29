@@ -1,28 +1,20 @@
-import { ArrowUpRight, Filter, RefreshCw } from "lucide-react";
+import { ArrowUpRight, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../../lib/api";
 import { useBranchRealtime } from "../../lib/hooks";
 import { positiveRouteId } from "../../lib/audit-navigation";
 import { formatPosDate } from "../../lib/pos-dates";
-import { auditActorName } from "../../lib/settings";
 import { posRoutes } from "../../lib/staff-access";
 import type { RestaurantContext } from "../../types";
 import { useTenant } from "../../lib/tenant";
 import type { PagedSettings, SecurityAuditDetail, SecurityAuditEntry, SecurityAuditField } from "../../types/settings";
 import { ErrorState, LoadingState, Modal } from "../ui";
 import { SettingsCard, SettingsFeedback, SettingsPagination, SettingsSectionHeader, SettingsSkeleton, SettingsTable } from "./SettingsPrimitives";
-import { useSettingsEnabled, useSettingsQuery, type SettingsQuery } from "./SettingsState";
+import { useSettingsEnabled, type SettingsQuery } from "./SettingsState";
+import { SecurityAuditFilters, auditCategories, type AuditFilters } from "./SecurityAuditFilters";
+import { useSecurityAuditHistory } from "./useSecurityAuditHistory";
 import "./security-audit.css";
-
-const categories = [
-  ["order_cancellation", "Pedidos cancelados"],
-  ["item_cancellation", "Platos cancelados"],
-  ["amount_reduction", "Reducciones de importe"],
-  ["cash_withdrawal", "Retiros de efectivo"],
-  ["cash_discrepancy", "Cortes con diferencias"],
-  ["refund_method_change", "Reembolsos con otro método"],
-];
 
 const actionLabels: Record<string, string> = {
   "order.cancelled": "canceló un pedido",
@@ -94,7 +86,7 @@ function targetPath(detail: SecurityAuditDetail, branchId: number, context: Rest
   return null;
 }
 
-function AuditDetail({ id, branchId, returnTo, onClose }: { id: number; branchId: number; returnTo: string; onClose: () => void }) {
+function AuditDetail({ id, actorName, branchId, returnTo, onClose }: { id: number; actorName: string; branchId: number; returnTo: string; onClose: () => void }) {
   const enabled = useSettingsEnabled();
   const [data, setData] = useState<SecurityAuditDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -124,7 +116,7 @@ function AuditDetail({ id, branchId, returnTo, onClose }: { id: number; branchId
     {error && <div role="alert" className="security-audit-feedback">{data && <span>Conservamos el último detalle confirmado.</span>}<ErrorState message={error} onRetry={() => setReload((value) => value + 1)} /></div>}
     {!data && loading && <LoadingState label="Consultando la acción..." />}
     {data && <>
-      <div className="security-audit-heading"><time dateTime={data.occurred_at}>{formatPosDate(data.occurred_at, { dateStyle: "medium", timeStyle: "short" })}</time><p><strong>{auditActorName(data.actor_name)}</strong> {data.summary}</p></div>
+      <div className="security-audit-heading"><time dateTime={data.occurred_at}>{formatPosDate(data.occurred_at, { dateStyle: "medium", timeStyle: "short" })}</time><p><strong>{actorName}</strong> {data.summary}</p></div>
       {path && <Link className="audit-navigation-link" to={path} state={{ auditReturnTo: returnTo, auditBranchId: branchId }}>{data.target?.label}<ArrowUpRight aria-hidden="true" /></Link>}
       <AuditFields fields={data.fields} />
       {data.sections.map((section, index) => <section className="security-audit-section" key={`${section.title}:${index}`}><h3>{section.title}</h3><AuditFields fields={section.fields} /></section>)}
@@ -142,30 +134,29 @@ function BranchSecurityAudit({ branchId }: { branchId: number }) {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const belongsHere = !params.has("audit_branch_id") || params.get("audit_branch_id") === String(branchId);
-  const filters = {
+  const filters: AuditFilters = {
     from: belongsHere ? params.get("from") || "" : "",
     to: belongsHere ? params.get("to") || "" : "",
-    category: belongsHere && categories.some(([value]) => value === params.get("category")) ? params.get("category")! : "",
+    category: belongsHere && auditCategories.some(([value]) => value === params.get("category")) ? params.get("category")! : "",
     action: belongsHere ? params.get("action") || "" : "",
+    member: belongsHere ? params.get("member") || "" : "",
   };
   const page = belongsHere ? positiveRouteId(params.get("page")) || 1 : 1;
-  const [draft, setDraft] = useState(filters);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [filterError, setFilterError] = useState<string | null>(null);
+  const [choosingMember, setChoosingMember] = useState(false);
+  const [selected, setSelected] = useState<SecurityAuditEntry | null>(null);
   const rowRefs = useRef(new Map<number, HTMLButtonElement>());
   const restored = useRef<string | null>(null);
-  const queryParams = new URLSearchParams({ branch_id: String(branchId), page: String(page), page_size: "10", critical_only: "true" });
-  for (const [key, value] of Object.entries(filters)) if (value) queryParams.set(key, value);
-  const path = `/settings/audit?${queryParams}`;
-  const query = useSettingsQuery<PagedSettings<SecurityAuditEntry>>(path, { items: [], page, page_size: 10, total: 0 }, { keepPreviousData: true });
-  useAuditRefresh(branchId, query, path);
+  const history = useSecurityAuditHistory(branchId, page, filters, choosingMember);
+  const { primary: query, actors, items } = history;
+  useAuditRefresh(branchId, query, history.refreshPath);
+  const waiting = query.loading || Boolean(filters.member && history.optionsLoading);
   const restoreId = belongsHere ? positiveRouteId(params.get("focus_event")) : null;
   useEffect(() => {
-    if (!query.loading && restoreId && restored.current !== location.key && rowRefs.current.has(restoreId)) {
+    if (!waiting && restoreId && restored.current !== location.key && rowRefs.current.has(restoreId)) {
       rowRefs.current.get(restoreId)?.focus();
       restored.current = location.key;
     }
-  }, [query.loading, restoreId, location.key]);
+  }, [waiting, restoreId, location.key, items]);
 
   function updateQuery(next: typeof filters, nextPage: number) {
     const search = new URLSearchParams({ audit_branch_id: String(branchId), page: String(nextPage) });
@@ -173,32 +164,34 @@ function BranchSecurityAudit({ branchId }: { branchId: number }) {
     setParams(search, { replace: true, state: location.state });
   }
 
-  const returnParams = new URLSearchParams(queryParams);
-  returnParams.delete("branch_id");
-  returnParams.delete("page_size");
-  returnParams.delete("critical_only");
+  const returnParams = new URLSearchParams({ page: String(page) });
+  for (const [key, value] of Object.entries(filters)) if (value) returnParams.set(key, value);
   returnParams.set("audit_branch_id", String(branchId));
-  if (selectedId) returnParams.set("focus_event", String(selectedId));
-  const hasError = query.error || query.notice;
+  if (selected) returnParams.set("focus_event", String(selected.id));
+  const error = query.error || (filters.member && !query.notice ? history.optionsError : null);
+  const hasError = error || query.notice;
+  function retry() {
+    if (filters.member && history.optionsError) history.retryOptions();
+    else void query.reload();
+  }
+  function refresh() {
+    if (page !== 1) updateQuery(filters, 1);
+    history.refresh();
+  }
   return <div className="settings-section-stack settings-security-audit">
-    <SettingsSectionHeader title="Historial de seguridad" description="Consulta cancelaciones, reducciones de importe, retiros, cortes con diferencias y reembolsos con otro método." action={<button className="button button-secondary" type="button" disabled={query.loading} onClick={() => { if (page !== 1) updateQuery(filters, 1); else void query.reload(); }}><RefreshCw />Actualizar historial</button>} />
-    {hasError && <div className="security-audit-feedback">{query.available && query.data.items.length > 0 && <p>Se muestra el último historial confirmado. Reintenta para consultar los cambios recientes.</p>}<SettingsFeedback error={query.error} notice={query.notice} /><button className="button button-secondary" type="button" onClick={() => void query.reload()}>Reintentar</button></div>}
-    <SettingsCard>
-      <form className="security-audit-filters" onSubmit={(event) => { event.preventDefault(); if (draft.from && draft.to && draft.from > draft.to) { setFilterError("La fecha inicial no puede ser posterior a la final."); return; } setFilterError(null); updateQuery(draft, 1); }}>
-        <label>Desde<input type="date" value={draft.from} onChange={(event) => setDraft({ ...draft, from: event.target.value })} /></label>
-        <label>Hasta<input type="date" value={draft.to} onChange={(event) => setDraft({ ...draft, to: event.target.value })} /></label>
-        <label>Acción<select value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value, action: "" })}><option value="">Todas las acciones críticas</option>{categories.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        <button className="button button-secondary" type="submit"><Filter />Filtros</button>
-      </form>
-      {filterError && <SettingsFeedback error={filterError} />}
-      {query.loading && !query.data.items.length ? <SettingsSkeleton /> : query.data.items.length ? <>
-        <SettingsTable label="Historial de seguridad"><thead><tr><th>Acción</th><th>Fecha</th></tr></thead><tbody>{query.data.items.map((entry) => <tr className="security-audit-row" key={entry.id} onClick={() => { rowRefs.current.get(entry.id)?.focus(); setSelectedId(entry.id); }}>
-          <td data-label="Acción"><button type="button" ref={(node) => { if (node) rowRefs.current.set(entry.id, node); else rowRefs.current.delete(entry.id); }} onClick={(event) => { event.stopPropagation(); event.currentTarget.focus(); setSelectedId(entry.id); }}><strong>{entry.actor_name}</strong> {displaySummary(entry)}</button></td>
+    <SettingsSectionHeader title="Historial de seguridad" description="Consulta cancelaciones, reducciones de importe, retiros, cortes con diferencias y reembolsos con otro método." action={<button className="button button-secondary" type="button" disabled={query.loading} onClick={refresh}><RefreshCw />Actualizar historial</button>} />
+    {hasError && <div className="security-audit-feedback">{query.available && items.length > 0 && <p>Se muestra el último historial confirmado. Reintenta para consultar los cambios recientes.</p>}<SettingsFeedback error={error} notice={query.notice} /><button className="button button-secondary" type="button" onClick={retry}>Reintentar</button></div>}
+    <SettingsCard className="settings-list-card">
+      <SecurityAuditFilters filters={filters} onChange={next => updateQuery(next, 1)} members={actors.options}
+        onMembersOpenChange={setChoosingMember} membersLoading={history.optionsLoading} membersError={history.optionsError} onRetryMembers={history.retryOptions} />
+      {waiting && !items.length ? <SettingsSkeleton /> : items.length ? <>
+        <SettingsTable label="Historial de seguridad"><thead><tr><th>Acción</th><th>Fecha</th></tr></thead><tbody>{items.map((entry) => <tr className="security-audit-row" key={entry.id} onClick={() => { rowRefs.current.get(entry.id)?.focus(); setSelected(entry); }}>
+          <td data-label="Acción"><button type="button" ref={(node) => { if (node) rowRefs.current.set(entry.id, node); else rowRefs.current.delete(entry.id); }} onClick={(event) => { event.stopPropagation(); event.currentTarget.focus(); setSelected(entry); }}><strong>{actors.nameFor(entry)}</strong> {displaySummary(entry)}</button></td>
           <td data-label="Fecha"><time dateTime={entry.occurred_at}>{formatPosDate(entry.occurred_at, { dateStyle: "medium", timeStyle: "short" })}</time></td>
         </tr>)}</tbody></SettingsTable>
-        <SettingsPagination page={query.data.page || page} pageSize={10} total={query.data.total} onPage={(next) => updateQuery(filters, next)} noun="acciones" />
+        <SettingsPagination page={history.currentPage} pageSize={history.pageSize} total={history.total} onPage={(next) => updateQuery(filters, next)} noun="acciones" />
       </> : !hasError && <div className="security-audit-empty"><strong>Sin acciones críticas para mostrar</strong><p>No hay acciones críticas que coincidan con estos filtros.</p></div>}
     </SettingsCard>
-    {selectedId && <AuditDetail key={selectedId} id={selectedId} branchId={branchId} returnTo={`/configuracion/seguridad?${returnParams}`} onClose={() => setSelectedId(null)} />}
+    {selected && query.available && <AuditDetail key={selected.id} id={selected.id} actorName={actors.nameFor(selected)} branchId={branchId} returnTo={`/configuracion/seguridad?${returnParams}`} onClose={() => setSelected(null)} />}
   </div>;
 }
