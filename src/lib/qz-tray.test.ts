@@ -39,6 +39,13 @@ describe("bundled QZ connector", () => {
     expect(mocks.qz.print).not.toHaveBeenCalled();
   });
 
+  it("identifies a missing server signer without attributing it to the local printer", async () => {
+    const { ApiError } = await import("./api");
+    const { qzFailure } = await import("./qz-tray");
+    const response = new ApiError("QZ Tray signing is required; printing is unavailable until configured", 503);
+    expect((await qzFailure(response)).message).toContain("Falta configurar la firma de QZ Tray en el servidor");
+  });
+
   it("keeps identity metadata and reuses an authorized socket without asking again", async () => {
     const identity = { subject: "CN=Escalar AI POS", issuer: "CN=Test", fingerprint_sha256: "a".repeat(64), valid_to: "2099-01-01T00:00:00Z", expires_soon: false, trust: "qz-issued", activation: "remember" };
     mocks.api.mockResolvedValue({ mode: "signed", certificate: "same-public-identity", identity });

@@ -34,6 +34,16 @@ function documentFor(overrides: Partial<Parameters<typeof renderThermalDocument>
 }
 
 describe("thermal documents", () => {
+  it("renders only a bounded inline receipt logo, with kitchen output byte-for-byte unchanged", () => {
+    const logo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==";
+    const withLogo = documentFor({ template: { logo_data_url: logo } });
+    expect(withLogo.querySelector("img")?.getAttribute("src")).toBe(logo);
+    expect(withLogo.querySelector("img")?.nextElementSibling?.classList.contains("thermal-business")).toBe(true);
+    for (const bad of ["https://example.invalid/image.png", "data:image/svg+xml;base64,AA", logo + "A".repeat(18000)]) {
+      expect(documentFor({ template: { logo_data_url: bad } }).querySelector("img")).toBeNull();
+    }
+    expect(renderThermalBody({ order, ticket, paperWidth: 80, template: { logo_data_url: logo } })).toBe(renderThermalBody({ order, ticket, paperWidth: 80 }));
+  });
   it.each(["small", "normal", "large"] as const)("applies %s font size to either document", (font_size) => {
     for (const currentTicket of [undefined, ticket]) {
       const doc = documentFor({ ticket: currentTicket, template: { font_size } });

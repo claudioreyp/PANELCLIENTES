@@ -1,5 +1,5 @@
 import { Building2, MapPin, Trash2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
 import { mapPoint, validMapPoint } from "../../lib/google-map";
 import { LocationPicker } from "./LocationPicker";
@@ -26,6 +26,8 @@ import {
   SettingsSkeleton,
 } from "./SettingsPrimitives";
 import { useDirtyRegistration, useSettingsResource } from "./SettingsState";
+
+const FiscalBusinessDetails = lazy(() => import("../../fiscal/FiscalBusinessDetails"));
 
 function GooglePlaceField({
   branchId,
@@ -121,8 +123,8 @@ function GooglePlaceField({
   );
 }
 
-export function GeneralSettings() {
-  const { context } = useTenant();
+export function GeneralSettings({ onOpenFiscal }: { onOpenFiscal?: () => void } = {}) {
+  const { context, branch } = useTenant();
   const fallback: BusinessSettings = {
     id: context?.business.id || 0,
     name: context?.business.name || "",
@@ -143,6 +145,7 @@ export function GeneralSettings() {
         </div>
         <SettingsFormActions dirty={resource.dirty} saving={resource.saving} disabled={!resource.available || !resource.data.name.trim()} onCancel={resource.reset} onSave={() => void resource.save()} />
       </SettingsCard>
+      {onOpenFiscal && <Suspense fallback={<SettingsSkeleton />}><FiscalBusinessDetails key={`${context?.business.id}:${branch?.id}`} onOpen={onOpenFiscal} /></Suspense>}
       <SettingsCard title="Divisa" description="La moneda que verán tus clientes y tu equipo.">
         <label>Moneda<select value={resource.data.currency} onChange={(event) => resource.setData((current) => ({ ...current, currency: event.target.value }))}><option value="PEN">Sol peruano (PEN S/)</option></select></label>
         <SettingsFormActions dirty={resource.dirty} saving={resource.saving} disabled={!resource.available} onCancel={resource.reset} onSave={() => void resource.save()} />

@@ -4,6 +4,11 @@ import type { PrintSettings } from "../../types/settings";
 import { PrintingConfigurationDialog, PrintingTemplateEditor } from "./PrintingEditors";
 import { SettingsStateProvider } from "./SettingsState";
 
+vi.mock("../../fiscal/FiscalTicketSample", () => ({
+  FiscalTicketSample: (props: { kind: string; width: number; footer: string }) =>
+    <output data-testid="fiscal-muestra">{props.kind} {props.width} {props.footer}</output>,
+}));
+
 const settings: PrintSettings = {
   version: 4, advanced_printing: true, operating_system: "windows", printer_name: "Caja",
   paper_width_mm: 80, copies: 1, auto_print_kitchen: true, manual_customer_receipt: true,
@@ -15,6 +20,35 @@ const common = () => ({ settings, busy: false, enabled: true, error: null, onSav
 afterEach(cleanup);
 
 describe("independent printing drafts", () => {
+  it("allows explicitly preparing a previously uploaded branch logo without changing the printer", async () => {
+    const props = common();
+    props.settings = { ...props.settings, branch_logo_status: "available", branch_logo_version: 7,
+      branch_print_logo: "data:image/png;base64,iVBORw0KGgo=" };
+    render(<PrintingTemplateEditor {...props} kind="customer" fiscal />);
+    const save = screen.getByRole("button", { name: "Guardar" });
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar logo de sucursal" }));
+    fireEvent.click(save);
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith({ branch_logo_status: "ready" }));
+  });
+  it("previews each fiscal footer at both widths and saves only the requested settings", async () => {
+    const props = common();
+    render(<PrintingTemplateEditor {...props} kind="customer" fiscal />);
+    fireEvent.change(screen.getByLabelText(/Pie general/), { target: { value: "Vuelva pronto" } });
+    fireEvent.click(screen.getByRole("button", { name: "Boleta" }));
+    expect(await screen.findByTestId("fiscal-muestra")).toHaveTextContent("boleta 80 Vuelva pronto");
+    fireEvent.click(screen.getByRole("button", { name: "58 mm" }));
+    fireEvent.change(screen.getByLabelText("Pie de boleta"), { target: { value: "Gracias por venir" } });
+    expect(screen.getByTestId("fiscal-muestra")).toHaveTextContent("boleta 58 Gracias por venir");
+    fireEvent.click(screen.getByRole("button", { name: "Factura" }));
+    expect(screen.getByTestId("fiscal-muestra")).toHaveTextContent("factura 58 Vuelva pronto");
+    fireEvent.click(screen.getByRole("button", { name: "Nota de venta" }));
+    expect(document.querySelector(".thermal-custom-footer")).toHaveTextContent("Vuelva pronto");
+    fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(props.onSave).toHaveBeenCalledWith({receipt_branding: expect.objectContaining({
+      footer: "Vuelva pronto", boleta_footer: "Gracias por venir", factura_footer: "",
+    })}));
+  });
   it("submits only changed modal fields, never templates or main choices", async () => {
     const props = common();
     render(<PrintingConfigurationDialog {...props} validate={() => null} />);

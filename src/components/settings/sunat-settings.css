@@ -1,0 +1,49 @@
+.local-fiscal-settings .local-fiscal-form { gap: 24px; }
+.local-fiscal-settings .settings-card-content { padding: 22px 24px; }
+.local-fiscal-settings .settings-card-header { padding: 18px 24px 16px; }
+.local-fiscal-settings .local-fiscal-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 24px; }
+.fiscal-regime-field { width: min(100%, 64ch); }
+.fiscal-regime-label { display: flex; align-items: center; gap: 4px; }
+.fiscal-regime-info { display: inline-grid; place-items: center; width: 36px; height: 36px; background: transparent; border: 0; border-radius: 7px; color: var(--muted); cursor: pointer; }
+.fiscal-regime-info:is(:hover, [aria-expanded=true]) { background: var(--settings-selected, #eaf6ef); color: var(--pos-primary); }
+.fiscal-regime-field select { width: min(100%, 26rem); }
+.settings-card .fiscal-regime-field .fiscal-hint { margin: 8px 0 0; line-height: 1.55; }
+.settings-card .fiscal-regime-explanation { margin-top: 12px; padding: 12px 16px; background: var(--canvas, #f5f5f5); border-left: 2px solid var(--line); }
+.settings-card .fiscal-regime-explanation p { margin: 0 0 8px; }
+.fiscal-regime-explanation a, .fiscal-source-link, .sunat-text-button { color: var(--pos-primary-hover, #1e6c41); font-size: .875rem; text-decoration: underline; text-underline-offset: 3px; }
+.fiscal-verification { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); display: grid; gap: 16px; }
+.fiscal-verification label:not(.local-fiscal-check), .fiscal-connection label { display: grid; gap: 8px; }
+.fiscal-verification label:not(.local-fiscal-check) { max-width: 64ch; }
+.fiscal-business-card .local-fiscal-summary + .fiscal-regime-field { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.fiscal-business-card .fiscal-regime-field > strong { font-weight: 550; }
+.fiscal-business-card .settings-form-actions { margin-top: 20px; }
+.fiscal-connection { display: flex; align-items: end; justify-content: space-between; gap: 16px 32px; flex-wrap: wrap; }
+.fiscal-connection label { flex: 1 1 240px; max-width: 26rem; }
+.settings-card .fiscal-connection-status { display: flex; align-items: center; gap: 8px; margin: 0; padding-block: 10px; }
+.fiscal-connection-status svg { flex: none; }
+.fiscal-connection-status svg.lucide-circle-check { color: var(--pos-primary); }
+.fiscal-tax-details { border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.fiscal-tax-details summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; padding: 12px 24px; list-style: none; cursor: pointer; font-weight: 550; }
+.fiscal-tax-details summary::-webkit-details-marker { display: none; }
+.fiscal-tax-details[open] summary svg { transform: rotate(180deg); }
+.fiscal-tax-body { display: grid; gap: 18px; border-top: 1px solid var(--line); padding: 20px 24px; }
+.fiscal-tax-body .fiscal-hint { color: var(--muted); font-size: .875rem; line-height: 1.55; margin: 0; max-width: 68ch; }
+.local-fiscal-settings .local-fiscal-series { margin-bottom: 16px; }
+.local-fiscal-settings .local-fiscal-series input[readonly] { color: var(--muted); background: var(--canvas, #f5f5f5); }
+.sunat-ubigeo { min-width: 0; padding: 0; margin: 0; border: 0; display: grid; gap: 8px; }
+.sunat-ubigeo legend { padding: 0; margin-bottom: 10px; font-size: 1rem; }
+.sunat-ubigeo-selects { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.sunat-ubigeo-selects label { min-width: 0; }
+.sunat-ubigeo-selects select { width: 100%; min-width: 0; }
+.sunat-ubigeo > label { max-width: 380px; }
+.sunat-ubigeo small { font-size: .875rem; line-height: 1.5; color: var(--muted); }
+.sunat-text-button { padding: 4px 0; border: 0; background: transparent; justify-self: start; cursor: pointer; }
+.sunat-text-button:disabled { cursor: default; opacity: .5; }
+@media (max-width: 700px) {
+  .local-fiscal-settings .settings-card-content, .local-fiscal-settings .settings-card-header, .fiscal-tax-body { padding: 16px; }
+  .local-fiscal-settings .local-fiscal-fields, .sunat-ubigeo-selects { grid-template-columns: minmax(0, 1fr); }
+  .fiscal-tax-details summary { padding-inline: 16px; }
+  .fiscal-regime-field select, .fiscal-connection label { width: 100%; max-width: none; }
+  .settings-card .fiscal-connection-status { padding: 0; }
+  .fiscal-regime-info { width: 44px; height: 44px; }
+}

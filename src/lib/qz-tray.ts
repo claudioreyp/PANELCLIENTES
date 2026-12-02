@@ -40,6 +40,9 @@ export class QzError extends Error {
   constructor(public state: QzConnectionState, message: string) { super(message); }
 }
 
+// Raised only before dispatch. A caller can safely use the system print dialog.
+export class QzPrintSizeError extends QzError {}
+
 let runtime: QzRuntime | null = null;
 let loading: Promise<QzRuntime> | null = null;
 let queue: Promise<unknown> = Promise.resolve();
@@ -61,6 +64,9 @@ async function loadRuntime() {
 export async function qzFailure(error: unknown): Promise<QzError> {
   if (error instanceof QzError) return error;
   if (error instanceof ApiError) {
+    if (error.status === 503 && error.message === "QZ Tray signing is required; printing is unavailable until configured") {
+      return new QzError("error", "Falta configurar la firma de QZ Tray en el servidor para habilitar la impresión directa.");
+    }
     return new QzError("error", error.status === 403
       ? "No tienes permiso para configurar impresoras en esta sucursal."
       : "No se pudo verificar la configuración de QZ en la API. Reintenta o revisa el certificado y la firma del servidor.");
@@ -274,7 +280,7 @@ export const qzBridge = {
         const params = { printer: native?.getPrinter?.() ?? { name: options.printerName },
           options: native?.getOptions?.() ?? { jobName: options.jobName }, data };
         if (JSON.stringify({ call: "print", params, timestamp: Date.now() }).length > 200_000) {
-          throw new QzError("error", "El comprobante con logo supera el tamaño admitido por QZ Tray.");
+          throw new QzPrintSizeError("error", "El comprobante supera el tamaño admitido por QZ Tray.");
         }
       }
       signal.throwIfAborted();

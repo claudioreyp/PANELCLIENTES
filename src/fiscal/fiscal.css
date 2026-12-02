@@ -71,3 +71,4 @@
 .fiscal-issuer-grid dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .fiscal-connection-check { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 20px; }
 .fiscal-connection-check [role="status"] { color: var(--muted); font-size: .875rem; }
+.fiscal-link-submit { display: flex; justify-content: flex-end; }

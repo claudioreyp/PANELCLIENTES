@@ -28,7 +28,7 @@ export function useIdentityLookup(usage: "issuer" | "buyer", type: "RUC" | "DNI"
     return () => { window.clearTimeout(timer); window.clearTimeout(timeout); controller.abort(); };
   }, [body]);
   if (!body) return { name: null, message: "", loading: false };
-  if (result?.body !== body) return { name: null, message: type === "RUC" ? "Consultando el padrón de SUNAT…" : "Buscando el nombre del cliente…", loading: true };
+  if (result?.body !== body) return { name: null, message: type === "RUC" ? "Buscando la razón social…" : "Buscando el nombre del cliente…", loading: true };
   const value = result.value;
   const publication = value?.source_date?.split("T")[0].split("-");
   const padron = publication?.length === 3 ? `Padrón SUNAT del ${publication.reverse().join("/")}` : "Padrón de SUNAT";
@@ -36,15 +36,21 @@ export function useIdentityLookup(usage: "issuer" | "buyer", type: "RUC" | "DNI"
     const sources = {
       sunat_padron: padron,
       restaurant_history: "Nombre registrado en los comprobantes de esta sucursal.",
-      apisunat: "Nombre consultado en APISUNAT.",
+      apisunat: type === "RUC" ? "Razón social consultada en APISUNAT." : "Nombre consultado en APISUNAT.",
     };
     return { name: value.name, message: sources[value.source], loading: false };
   }
-  let message = type === "RUC" ? "Padrón de SUNAT no disponible. Puedes escribir la razón social." : "Consulta no disponible. Puedes escribir el nombre.";
+  let message = type === "RUC" ? "Consulta no disponible. Puedes escribir la razón social." : "Consulta no disponible. Puedes escribir el nombre.";
   if (value?.source === "apisunat") {
-    message = value.status === "not_found"
-      ? "APISUNAT no devolvió un nombre para este DNI. Puedes escribirlo."
-      : "No se pudo consultar APISUNAT. Puedes escribir el nombre.";
+    if (type === "RUC") {
+      message = value.status === "not_found"
+        ? "APISUNAT no encontró este RUC. Puedes escribir la razón social."
+        : "No se pudo consultar APISUNAT. Puedes escribir la razón social.";
+    } else {
+      message = value.status === "not_found"
+        ? "APISUNAT no devolvió un nombre para este DNI. Puedes escribirlo."
+        : "No se pudo consultar APISUNAT. Puedes escribir el nombre.";
+    }
   } else if (value?.status === "not_found") {
     message = type === "RUC" ? `${padron}. RUC sin coincidencia. Puedes escribir la razón social.` : "DNI sin nombre registrado en esta sucursal. Puedes escribirlo.";
   }

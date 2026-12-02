@@ -33,7 +33,7 @@ export type Branch = {
   active: boolean;
 };
 
-export type RestaurantContext = { fiscal_pilot_enabled?: boolean; fiscal_pilot_branch_id?: number | null; fiscal_sales_enabled?: boolean; business: Business; branches: Branch[]; role?: string; roles?: string[]; branch_ids?: number[] | null; cash_register_ids?: number[] | null };
+export type RestaurantContext = { fiscal_commercial_enabled?: boolean; fiscal_branch_id?: number | null; fiscal_sales_branch_ids?: number[]; fiscal_pilot_enabled?: boolean; fiscal_pilot_branch_id?: number | null; fiscal_management_enabled?: boolean; fiscal_sales_enabled?: boolean; fiscal_link_enabled?: boolean; business: Business; branches: Branch[]; role?: string; roles?: string[]; branch_ids?: number[] | null; cash_register_ids?: number[] | null };
 export type Category = { id: number; name: string; color: string; sort_order: number; active: boolean };
 export type ProductVariant = { id: number; name: string; price_delta: number; active: boolean; available?: boolean };
 export type ProductServiceChannel =

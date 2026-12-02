@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useQzPrinters } from "../../lib/use-qz-printers";
 import { printerCompatibilityError } from "../../lib/qz-tray";
 import { loadSettings } from "../../lib/settings";
+import { resolvePrintLogo } from "../../lib/receipt-branding";
 import { PrintingDiagnostics } from "./PrintingDiagnostics";
 import { QzIdentityDetails } from "./QzIdentityDetails";
 import { PrintingConfigurationDialog, PrintingTemplateEditor } from "./PrintingEditors";
@@ -154,6 +155,7 @@ export function PrintingSettings({ branchId, businessName, branchName, fiscal = 
     return printerCompatibilityError(qz.data?.details?.find((printer) => printer.name === settings.printer_name), settings.print_language);
   }
   const platform = navigator.userAgent;
+  const logo = fiscal ? resolvePrintLogo(display) : null;
   const operatingSystem = /Android|iPhone|iPad|iPod/i.test(platform) ? "Dispositivo móvil" : /Windows/i.test(platform) ? "Windows" : /Macintosh|Mac OS/i.test(platform) ? "macOS" : /Linux/i.test(platform) ? "Linux" : "No identificado";
 
   return (
@@ -164,6 +166,13 @@ export function PrintingSettings({ branchId, businessName, branchName, fiscal = 
       {busy && <p className="settings-muted" role="status">{checking ? "Verificando guardado..." : "Guardando configuración..."}</p>}
       {mainPatch && !busy && <button className="button button-secondary" type="button" disabled={!enabled} onClick={() => void verifyMain(mainPatch)}>Verificar guardado</button>}
       {resource.loading && !resource.available ? <SettingsSkeleton rows={5} /> : <>
+        {fiscal && <SettingsCard title="Formato del comprobante">
+          <div className="receipt-format-entry">
+            <div className="receipt-logo-swatch">{logo ? <img src={logo} alt="Logo del restaurante" /> : <Ticket aria-hidden="true" />}</div>
+            <div><strong>Comprobantes para el cliente</strong><p>Logo, pie y vista previa de la nota de venta, boleta y factura.</p></div>
+            <button className="button button-secondary" type="button" disabled={locked} onClick={event => openSurface("customer", event.currentTarget)}>Personalizar cliente</button>
+          </div>
+        </SettingsCard>}
         <SettingsCard title="Configuración de impresión">
           <div className="printing-primary-fields">
               <SettingsSwitch
@@ -199,9 +208,9 @@ export function PrintingSettings({ branchId, businessName, branchName, fiscal = 
             <PrintingDiagnostics key={`${branchId}:${JSON.stringify(resource.data)}`} branchId={branchId} businessName={businessName} branchName={branchName} settings={resource.data} printers={qz.data} disabled={cannotPrint} onReload={() => void resource.reload()} />
           </details>
         </SettingsCard>
-        <SettingsCard title="Personalización de ticket" description="Elige los datos de los próximos tickets enviados por QZ Tray. Los documentos ya preparados conservan su formato original.">
+        <SettingsCard title={fiscal ? "Comanda de cocina" : "Personalización de ticket"} description={fiscal ? undefined : "Elige los datos de los próximos tickets enviados por QZ Tray. Los documentos ya preparados conservan su formato original."}>
           <div className="settings-ticket-list">
-            <div><span><Ticket /><span><strong>Ticket para cliente</strong><small>Texto y contenido del recibo.</small></span></span><button className="button button-secondary" type="button" disabled={locked} onClick={(event) => openSurface("customer", event.currentTarget)}>Personalizar cliente</button></div>
+            {!fiscal && <div><span><Ticket /><span><strong>Ticket para cliente</strong><small>Texto y contenido del recibo.</small></span></span><button className="button button-secondary" type="button" disabled={locked} onClick={(event) => openSurface("customer", event.currentTarget)}>Personalizar cliente</button></div>}
             <div><span><Printer /><span><strong>Ticket para cocina/barra</strong><small>Formato de la comanda de preparación.</small></span></span><button className="button button-secondary" type="button" disabled={locked} onClick={(event) => openSurface("kitchen", event.currentTarget)}>Personalizar cocina</button></div>
           </div>
         </SettingsCard>

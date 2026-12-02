@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FiscalPdfActions } from "./FiscalPdfActions";
 import { FiscalTicketSample } from "./FiscalTicketSample";
@@ -12,7 +12,7 @@ vi.mock("./api", async original => ({
 vi.mock("./FiscalPdfPages", () => ({ FiscalPdfPages: () => <div role="img" aria-label="Página del PDF" /> }));
 const doc = {
   id: "ticket-1", local_status: "accepted", document_type: "03", environment: "development", file_name: "00000000000-03-B001-00000001",
-  pos_thermal_available: true, pos_thermal_width_mm: 58,
+  provider_status: "ACEPTADO", pos_thermal_available: true, pos_thermal_width_mm: 58,
   artifacts: ["A4", "ticket80mm"].map(format => ({ id: format, format, kind: "pdf", media_type: "application/pdf" })),
 } as FiscalDocument;
 const blob = new Blob(["%PDF-1.7"], { type: "application/pdf" });
@@ -30,6 +30,69 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("Impresión fiscal en el POS", () => {
+  it.each([false, true])("mide el clic en la vista con precarga del ancho elegido %s", async preloadTicket => {
+    vi.useFakeTimers();
+    mocks.thermal.mockImplementation(() => new Promise(resolve => setTimeout(() => resolve(blob), 800)));
+    try {
+      render(<FiscalPdfActions document={doc} disabled={false} preloadTicket={preloadTicket} onDownload={vi.fn()} />);
+      const open = screen.getByRole("button", { name: "Vista de impresión" });
+      expect(open).toBeEnabled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(screen.queryByRole("link", { name: "Abrir PDF para imprimir" })).toBeNull();
+      expect(mocks.thermal).toHaveBeenCalledTimes(preloadTicket ? 1 : 0);
+      await act(async () => { fireEvent.click(open); });
+      if (!preloadTicket) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(799); });
+        expect(screen.queryByRole("link", { name: "Abrir PDF para imprimir" })).toBeNull();
+        await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      }
+      expect(screen.getByRole("link", { name: "Abrir PDF para imprimir" })).toBeVisible();
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Descargar ticket de 58 mm" })); });
+      expect(mocks.download).toHaveBeenCalledWith(blob, expect.stringMatching(/POS-58mm.pdf$/));
+      expect(mocks.thermal).toHaveBeenCalledTimes(1);
+      expect(mocks.original).not.toHaveBeenCalled();
+    } finally { cleanup(); vi.useRealTimers(); }
+  });
+  it("comparte la precarga en curso con el clic y descarta el ancho anterior", async () => {
+    let finishOld!: (file: Blob) => void, finishNew!: (file: Blob) => void;
+    mocks.thermal.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }))
+      .mockImplementationOnce(() => new Promise(resolve => { finishNew = resolve; }));
+    const rendered = render(<FiscalPdfActions document={doc} disabled={false} preloadTicket onDownload={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Vista de impresión" }));
+    expect(mocks.thermal).toHaveBeenCalledTimes(1);
+    const signal = mocks.thermal.mock.calls[0][2];
+    fireEvent.change(screen.getByLabelText("Formato de impresión"), { target: { value: "80" } });
+    expect(signal.aborted).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Vista de impresión" }));
+    expect(mocks.thermal.mock.calls.map(([, width]) => width)).toEqual([58, 80]);
+    await act(async () => { finishOld(blob); });
+    expect(screen.queryByRole("link", { name: "Abrir PDF para imprimir" })).toBeNull();
+    await act(async () => { finishNew(blob); });
+    expect(screen.getByRole("link", { name: "Abrir PDF para imprimir" })).toBeVisible();
+    rendered.unmount(); expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1);
+  });
+  it("permite reintentar un fallo de precarga al abrir el ticket", async () => {
+    mocks.thermal.mockRejectedValueOnce(new Error("Conexión interrumpida"));
+    await act(async () => { render(<FiscalPdfActions document={doc} disabled={false} preloadTicket onDownload={vi.fn()} />); });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Vista de impresión" }));
+    expect(await screen.findByRole("link", { name: "Abrir PDF para imprimir" })).toBeVisible();
+    expect(mocks.thermal).toHaveBeenCalledTimes(2);
+  });
+  it("reutiliza el PDF original abierto únicamente para ese formato", async () => {
+    const onDownload = vi.fn();
+    render(<FiscalPdfActions document={{ ...doc, pos_thermal_available: false }} disabled={false} onDownload={onDownload} />);
+    expect(mocks.original).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Vista de impresión" }));
+    await screen.findByRole("link", { name: "Abrir PDF para imprimir" });
+    fireEvent.click(screen.getByRole("button", { name: "Descargar PDF ticket80mm" }));
+    await waitFor(() => expect(mocks.download).toHaveBeenCalledWith(blob, expect.stringMatching(/-DESARROLLO-ticket80mm\.pdf$/)));
+    expect(mocks.original).toHaveBeenCalledTimes(1);
+    expect(onDownload).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Formato de impresión"), { target: { value: "A4" } });
+    fireEvent.click(screen.getByRole("button", { name: "Descargar PDF A4" }));
+    expect(onDownload).toHaveBeenCalledWith("A4");
+  });
   it.each(["development", "production"])("keeps the frozen width and downloads the correct environment file in %s", async environment => {
     const printDocument = { ...doc, environment };
     const nativePrint = vi.spyOn(window, "print").mockImplementation(() => {});

@@ -1,0 +1,9 @@
+.fiscal-receipt-preview { display: grid; gap: 12px; min-width: 0; }
+.fiscal-receipt-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.fiscal-receipt-heading span { color: var(--muted); font-size: .875rem; }
+.fiscal-receipt-preview p, .fiscal-receipt-preview ul { margin: 0; }
+.fiscal-receipt-preview [role="alert"] { color: var(--danger, #ac2525); }
+.fiscal-receipt-preview .local-pdf-page { max-height: min(60dvh, 680px); border-radius: 8px; padding: 14px 6px; }
+.fiscal-receipt-preview canvas { box-shadow: 0 1px 5px rgb(0 0 0 / 12%); }
+.fiscal-receipt-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.fiscal-receipt-buttons button { justify-content: center; }

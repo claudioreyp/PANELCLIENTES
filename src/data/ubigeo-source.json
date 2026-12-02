@@ -1,0 +1,36 @@
+{
+  "title": "Ubigeos INEI",
+  "publisher": "Ministerio de Salud - MINSA",
+  "authority": "Instituto Nacional de Estadística e Informática - INEI (codificación referenciada por la publicación)",
+  "source_url": "https://www.datosabiertos.gob.pe/dataset/datos-de-registros-de-nacidos-vivos/resource/573f433b-0d44-46e2-932e-14abb9757860",
+  "dataset_url": "https://www.datosabiertos.gob.pe/dataset/registros-de-nacidos-vivos-en-el-per%C3%BA-2015%E2%80%932025",
+  "resource_url": "https://www.datosabiertos.gob.pe/sites/default/files/Lista_Ubigeos_INEI.csv",
+  "resource_id": "573f433b-0d44-46e2-932e-14abb9757860",
+  "resource_date": "2025-09-17",
+  "retrieved_at": "2026-10-24T02:30:19+00:00",
+  "version": "Lista_Ubigeos_INEI-2025-09-17",
+  "source_sha256": "566c88f4d4412d9831dd3103b2e29d24897b2d163655996c3ce68f100b79502a",
+  "catalog_sha256": "7d1e41ed54668b9429718de8346c81443bae69bf7bc3de62c844c96cc0b6e314",
+  "source_bytes": 67111,
+  "record_count": 1892,
+  "department_count": 25,
+  "province_count": 196,
+  "license": {
+    "name": "Open Data Commons Attribution License",
+    "url": "http://opendefinition.org/licenses/odc-by/",
+    "source": "Licencia indicada en la página del conjunto de datos padre."
+  },
+  "transformation": "CSV UTF-8 con BOM y separador punto y coma a JSON UTF-8; columnas renombradas a code, department, province y district; orden ascendente por código. Códigos, nombres y mayúsculas conservados del archivo oficial. No se añadieron, corrigieron ni dedujeron localidades.",
+  "validation": {
+    "six_digit_codes": true,
+    "unique_codes": true,
+    "nonempty_names": true,
+    "consistent_department_prefixes": true,
+    "consistent_province_prefixes": true,
+    "leading_zero_codes_preserved": true
+  },
+  "notes": [
+    "Versión estática publicada el 17 de septiembre de 2025. No garantiza que incluya distritos creados después de esa fecha.",
+    "La página oficial identifica el recurso como tabla de referencia IdUbigeoInei del registro de nacidos vivos."
+  ]
+}

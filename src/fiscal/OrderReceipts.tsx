@@ -2,7 +2,7 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { useAuth } from "../lib/auth";
 import { useTenant } from "../lib/tenant";
 import type { OrderDetail } from "../types";
-import { canManageFiscal, canUseDelegatedFiscalSales } from "./access";
+import { canManageFiscal, canUseFiscalSales } from "./access";
 
 const ScopedOrderReceipts = lazy(() => import("./ScopedOrderReceipts"));
 const ordinary = { print: null, history: null };
@@ -15,20 +15,20 @@ export type OrderReceiptProps = {
 };
 
 export function OrderReceipts(props: OrderReceiptProps) {
-  if (localStorage.getItem("impulsa.authMode") !== "device") return props.children(ordinary);
-  return <DeviceOrderReceipts {...props} />;
+  const authMode = localStorage.getItem("impulsa.authMode");
+  if (authMode !== "device" && authMode !== "supabase") return props.children(ordinary);
+  return <AuthenticatedOrderReceipts key={authMode} {...props} />;
 }
 
-function DeviceOrderReceipts(props: OrderReceiptProps) {
+function AuthenticatedOrderReceipts(props: OrderReceiptProps) {
   const { context, branch } = useTenant();
   const { user } = useAuth();
   const manager = canManageFiscal(context, branch?.id);
-  const delegated = canUseDelegatedFiscalSales(context, branch?.id);
-  if (!user || (!manager && !delegated) || context?.business.id !== props.order.business_id || branch?.id !== props.order.branch_id) {
+  if (!user || !canUseFiscalSales(context, branch?.id) || context?.business.id !== props.order.business_id || branch?.id !== props.order.branch_id) {
     return props.children(ordinary);
   }
   return <Suspense fallback={props.children(ordinary)}>
     <ScopedOrderReceipts key={`${user.id}:${context.business.id}:${branch.id}:${props.order.id}:${manager}`}
-      {...props} userId={user.id} delegated={!manager && delegated} />
+      {...props} userId={user.id} delegated={!manager} commercial={context.fiscal_commercial_enabled === true} />
   </Suspense>;
 }

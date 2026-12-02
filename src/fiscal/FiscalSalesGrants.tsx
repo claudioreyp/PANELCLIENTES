@@ -27,10 +27,10 @@ export default function FiscalSalesGrants({ branchName }: { branchName: string }
       try { await grants.reload(true); } finally { guard.current = false; setSaving(null); }
     }
   }
-  return <SettingsCard title="Emisión de boletas y facturas" description={`Elige quién puede emitir con su PIN en ${branchName}. El comprobante llevará el nombre del vendedor.`}>
+  return <SettingsCard title="Emisión de boletas y facturas" description={`Los cajeros emiten desde sus cajas asignadas en ${branchName}. También puedes autorizar a un mesero para sus pedidos.`}>
     <SettingsFeedback error={error || grants.error} notice={grants.notice} />
     {grants.loading ? <p role="status">Cargando miembros…</p> :
-      grants.available && !grants.data.items.length && <p>Los cajeros y meseros asignados a esta sucursal aparecerán aquí.</p>}
+      grants.available && !grants.data.items.length && <p>No hay meseros pendientes de configurar en esta sucursal.</p>}
     {grants.data.items.map(member => <SettingsSwitch key={member.id} label={member.name} checked={member.enabled}
       busy={saving === member.id} disabled={!enabled || !grants.available || grants.loading || saving !== null}
       onChange={next => void change(member, next)} />)}

@@ -32,7 +32,7 @@ import { SettingsStateProvider, type DirtyRegistration } from "./settings/Settin
 import { MembersSettings } from "./settings/TeamAndAuditSettings";
 import { AgentSettings } from "./settings/AgentSettings";
 import { SecurityAuditSettings } from "./settings/SecurityAuditSettings";
-import { canManageFiscal } from "../fiscal/access";
+import { canLinkFiscal, canManageFiscal } from "../fiscal/access";
 
 const FiscalSalesGrants = lazy(() => import("../fiscal/FiscalSalesGrants"));
 
@@ -99,7 +99,8 @@ export function SettingsWorkspace() {
   const navigate = useNavigate();
   const titleId = useId();
   const fiscalAccess = canManageFiscal(context, branch?.id);
-  const showSunat = fiscalAccess || hasStaffRole(context, "owner");
+  const canLink = canLinkFiscal(context, branch?.id);
+  const showSunat = fiscalAccess || canLink || hasStaffRole(context, "owner");
   const sections = settingsSections.filter(section => section.slug === "sunat" ? showSunat : allowedSection(context, section.slug));
   const firstSection = sections[0]?.slug;
   const active = sections.some((section) => section.slug === seccion) ? seccion as SettingsSectionSlug : firstSection;
@@ -143,8 +144,10 @@ export function SettingsWorkspace() {
 
   const content = (() => {
     switch (active) {
-      case "general": return <GeneralSettings />;
-      case "sunat": return <Suspense fallback={<SettingsSkeleton />}><FiscalSettings key={scopeKey} fiscalAccess={fiscalAccess} /></Suspense>;
+      case "general": return <GeneralSettings onOpenFiscal={fiscalAccess || canLink ? () => requestNavigation({ type: "section", slug: "sunat" }) : undefined} />;
+      case "sunat": return <Suspense fallback={<SettingsSkeleton />}><FiscalSettings key={scopeKey} fiscalAccess={fiscalAccess}
+        ownerScope={branch && context && canLink
+          ? { businessId: context.business.id, branchId: branch.id, branchName: branch.name } : undefined} /></Suspense>;
       case "agente": return <AgentSettings />;
       case "sucursal": return <BranchSettings />;
       case "servicios": return <ServiceOptionsSettings />;
@@ -156,7 +159,7 @@ export function SettingsWorkspace() {
       case "seguridad": return <SecurityAuditSettings />;
       case "zonas": return <ZonesAndTablesSettings branchId={branch?.id || 0} />;
       case "cajas": return <RegistersSettings branchId={branch?.id || 0} />;
-      case "impresion": return <PrintingSettings fiscal={fiscalAccess} branchId={branch?.id || 0} businessName={context?.business.name} branchName={branch?.name} />;
+      case "impresion": return <PrintingSettings fiscal={fiscalAccess || canLink} branchId={branch?.id || 0} businessName={context?.business.name} branchName={branch?.name} />;
       case "metodos-de-pago": return <PaymentMethodsSettings />;
       case "tiempos-de-entrega": return <DeliveryTimesSettings />;
       case "horarios": return <SchedulesSettings branchId={branch?.id || 0} />;

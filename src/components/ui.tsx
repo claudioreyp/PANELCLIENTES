@@ -83,19 +83,21 @@ export function Modal({
   children,
   onClose,
   wide = false,
+  dismissOnBackdrop = true,
   className = "",
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
+  dismissOnBackdrop?: boolean;
   className?: string;
 }) {
   const titleId = useId();
   const surfaceRef = useDialogSurface(onClose);
   return (
     <DialogPortal>
-      <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <div className="modal-backdrop" role="presentation" onMouseDown={(event) => dismissOnBackdrop && event.target === event.currentTarget && onClose()}>
         <section
           ref={surfaceRef}
           className={`modal-card ${wide ? "modal-wide" : ""} ${className}`.trim()}

@@ -1,6 +1,7 @@
 import { api, apiBlob } from "../lib/api";
 
 export type FiscalType = "01" | "03" | "07" | "08";
+export const fiscalRegimeLabel = (value: string) => ({ NRUS: "Nuevo RUS", RER: "Régimen Especial de Renta", RMT: "Régimen MYPE Tributario", GENERAL: "Régimen General" }[value] || "Por confirmar");
 export const fiscalTypeLabel = (value: string) => ({ "01": "Factura", "03": "Boleta", "07": "Nota de crédito", "08": "Nota de débito" }[value] || "Comprobante");
 export type FiscalCustomer = { document_type?: "DNI" | "RUC" | null; document_number?: string; name?: string; email?: string };
 export type FiscalSeries = { id?: number; document_type: string; series: string; last_number: number; enabled: boolean };
@@ -13,7 +14,7 @@ export type FiscalIssuer = {
   tax_profiles?: Record<string, { affectation: string; tax_rate: string }>;
 };
 export type CredentialStatus = { configured: boolean; environment?: string; status?: string; message?: string };
-export type FiscalSettings = { configured: boolean; issuer: FiscalIssuer | null; production_enabled: boolean; first_production_accepted_at?: string | null; credential_status?: CredentialStatus };
+export type FiscalSettings = { configured: boolean; issuer: FiscalIssuer | null; production_enabled: boolean; production_preview_enabled?: boolean; first_production_accepted_at?: string | null; credential_status?: CredentialStatus };
 export type FiscalRequest = { order_id: number; expected_version: number; document_type: FiscalType; customer: FiscalCustomer; buyer_identification_requested?: boolean; original_document_id?: string; reason?: string; reason_code?: string; adjustment_amount?: string };
 export type FiscalSnapshot = {
   order_id: number; order_folio: number | string; order_version: number; document_type: string;
@@ -26,7 +27,7 @@ export type FiscalPreview = { preview_hash: string; snapshot: FiscalSnapshot; is
 export type FiscalDocument = {
   id: string; order_id: number; document_type: string; series: string; number: string | number; file_name: string;
   environment: string; local_status: string; provider_status: string | null; version: number;
-  pos_thermal_available?: boolean; pos_thermal_width_mm?: 58 | 80 | null;
+  pos_thermal_available?: boolean; pos_thermal_width_mm?: 58 | 80 | null; print_wait_supported?: boolean;
   total: string; currency: string; created_at: string; faults: unknown[]; notes: unknown[];
   artifacts: { id: string; kind: string; format: string; media_type: string; download_url: string }[]; snapshot: FiscalSnapshot;
 };
@@ -37,16 +38,16 @@ export async function fiscalApi<T>(path: string, options: RequestInit & { idempo
 export async function downloadFiscalPdf(document: FiscalDocument, artifactId: string) {
   return downloadFiscalArtifact(document, artifactId, "pdf");
 }
-async function readFiscalArtifact(document: FiscalDocument, artifactId: string, requiredKind?: string) {
+async function readFiscalArtifact(document: FiscalDocument, artifactId: string, requiredKind?: string, signal?: AbortSignal) {
   const artifact = document.artifacts.find(item => item.id === artifactId && (!requiredKind || item.kind === requiredKind));
   if (!artifact) throw new Error("El archivo todavía no está disponible para este comprobante.");
   if (artifact.kind === "pdf" && document.local_status !== "accepted") throw new Error("El PDF estará disponible cuando el comprobante sea aceptado.");
   // Build the authenticated local route ourselves. Never navigate to a provider URL.
-  const blob = await apiBlob(`/fiscal/documents/${encodeURIComponent(document.id)}/artifacts/${encodeURIComponent(artifact.id)}`);
+  const blob = await apiBlob(`/fiscal/documents/${encodeURIComponent(document.id)}/artifacts/${encodeURIComponent(artifact.id)}`, { signal, cache: "no-store" });
   return { artifact, blob };
 }
-export async function readFiscalPdf(document: FiscalDocument, artifactId: string) {
-  const { blob } = await readFiscalArtifact(document, artifactId, "pdf");
+export async function readFiscalPdf(document: FiscalDocument, artifactId: string, signal?: AbortSignal) {
+  const { blob } = await readFiscalArtifact(document, artifactId, "pdf", signal);
   return validatePdf(blob);
 }
 async function validatePdf(blob: Blob) {
@@ -57,8 +58,14 @@ export type ThermalSampleInput = { document_type: "01" | "03"; width: 58 | 80; l
 export async function readThermalSample(input: ThermalSampleInput, signal: AbortSignal) {
   return validatePdf(await apiBlob("/fiscal/thermal/preview", { method: "POST", body: JSON.stringify(input), cache: "no-store", signal }));
 }
+export function hasVerifiedPendingTicket(document: FiscalDocument) {
+  return ["development", "production"].includes(document.environment) && ["01", "03"].includes(document.document_type)
+    && document.local_status === "pending" && document.provider_status === "PENDIENTE" && document.pos_thermal_available === true;
+}
 export async function readFiscalThermal(document: FiscalDocument, width: 58 | 80, signal: AbortSignal) {
-  if (!document.pos_thermal_available || document.local_status !== "accepted" || !["01", "03"].includes(document.document_type)) {
+  const accepted = document.local_status === "accepted" && document.provider_status === "ACEPTADO"
+    && document.pos_thermal_available === true && ["01", "03"].includes(document.document_type);
+  if (!accepted && !hasVerifiedPendingTicket(document)) {
     throw new Error("Este comprobante solo dispone de la presentación original.");
   }
   return validatePdf(await apiBlob(`/fiscal/documents/${encodeURIComponent(document.id)}/thermal/${width}`, { cache: "no-store", signal }));
