@@ -1,16 +1,22 @@
-// Immutable release boundary: existing queued documents receive one final attempt.
+// Older reservations retain their original attempt limit.
 export const PRINT_RETRY_CUTOVER = Date.parse("2026-11-06T15:25:16Z");
 export const PRINT_RETRY_DELAY_MS = 1000;
+const AUTOMATIC_PRINT_WINDOW_MS = 120_000;
+
+export function isAutomaticPrintFresh(startedAt: string | undefined, now = Date.now()): boolean {
+  const age = now - Date.parse(startedAt ?? "");
+  return age >= 0 && age < AUTOMATIC_PRINT_WINDOW_MS;
+}
 
 export type AutomaticPrintJob = {
   id: string; order_id: number; created_at?: string; attempts?: number;
-  status: string; retryable: boolean;
+  startedAt: string | undefined; status: string; retryable: boolean;
 };
 export type PrintAttemptOutcome = "printed" | "not_sent" | "unknown";
 type Entry = {
   orderId: number; attempts: number; limit: 1 | 2;
   outcome: PrintAttemptOutcome | "reserved" | "manual";
-  retryAt?: number; dismissed?: boolean;
+  retryAt?: number; expiresAt?: number; dismissed?: boolean;
 };
 type LockProvider = Pick<LockManager, "request">;
 const ERROR = "No se pudo guardar el control de impresión automática. Puedes reimprimir manualmente desde el pedido.";
@@ -37,7 +43,8 @@ export class PrintRetryPolicy {
     if (!Number.isInteger(entry.orderId) || entry.orderId <= 0 || !Number.isInteger(entry.attempts)
       || entry.attempts < 0 || ![1, 2].includes(entry.limit)
       || !["printed", "not_sent", "unknown", "reserved", "manual"].includes(entry.outcome)
-      || (entry.retryAt != null && !Number.isFinite(entry.retryAt))) throw new PrintPolicyError();
+      || (entry.retryAt != null && !Number.isFinite(entry.retryAt))
+      || (entry.expiresAt != null && !Number.isFinite(entry.expiresAt))) throw new PrintPolicyError();
     return entry;
   }
   private write(jobId: string, entry: Entry) {
@@ -55,9 +62,11 @@ export class PrintRetryPolicy {
     });
   }
   private eligible(job: AutomaticPrintJob, entry: Entry | undefined) {
+    const now = this.now();
+    if (!isAutomaticPrintFresh(job.startedAt, now) || (entry?.expiresAt != null && now >= entry.expiresAt)) return false;
     if (entry?.outcome === "manual" || entry?.outcome === "printed" || entry?.outcome === "unknown") return false;
     if (entry && entry.attempts >= entry.limit) return false;
-    if (entry?.retryAt != null && entry.retryAt > this.now()) return false;
+    if (entry?.retryAt != null && entry.retryAt > now) return false;
     // A persisted reservation can recover only after the API proves no send.
     if (job.status === "pending") return true;
     return Boolean(entry && job.status === "failed" && job.retryable);
@@ -69,10 +78,11 @@ export class PrintRetryPolicy {
     return this.lock(job.id, signal, async () => {
       const previous = this.read(job.id);
       if (!this.eligible(job, previous)) return { attempted: false };
-      const created = job.created_at == null ? NaN : Date.parse(job.created_at);
-      const limit = previous?.limit ?? (Number.isFinite(created) && created >= PRINT_RETRY_CUTOVER ? 2 : 1);
+      const created = Date.parse(job.created_at ?? "");
+      const limit = previous?.limit ?? (created >= PRINT_RETRY_CUTOVER ? 2 : 1);
+      const expiresAt = Math.min(Date.parse(job.startedAt ?? "") + AUTOMATIC_PRINT_WINDOW_MS, previous?.expiresAt ?? Infinity);
       const next: Entry = { orderId: job.order_id, attempts: (previous?.attempts ?? 0) + 1,
-        limit, outcome: "reserved", ...((previous?.attempts ?? 0) + 1 < limit ? { retryAt: this.now() + PRINT_RETRY_DELAY_MS } : {}),
+        limit, expiresAt, outcome: "reserved", ...((previous?.attempts ?? 0) + 1 < limit ? { retryAt: this.now() + PRINT_RETRY_DELAY_MS } : {}),
         ...(previous?.dismissed ? { dismissed: true } : {}) };
       this.write(job.id, next); // Must succeed before QZ or a dispatch claim.
       let result: T;
@@ -99,7 +109,14 @@ export class PrintRetryPolicy {
     return result;
   }
   retries() {
-    return this.entries().filter(entry => ["not_sent", "reserved"].includes(entry.outcome) && entry.attempts < entry.limit && entry.retryAt != null)
+    const now = this.now();
+    return this.entries().filter(entry => {
+      if (!["not_sent", "reserved"].includes(entry.outcome) || entry.attempts >= entry.limit || entry.retryAt == null) return false;
+      // Before expirations were stored, retryAt was recorded one second after the attempt.
+      // A recent legacy wakeup may read the job; its source date still gates the actual send.
+      const expiresAt = entry.expiresAt ?? entry.retryAt - PRINT_RETRY_DELAY_MS + AUTOMATIC_PRINT_WINDOW_MS;
+      return Math.max(now, entry.retryAt) < expiresAt;
+    })
       .map(entry => ({ orderId: entry.orderId, jobId: entry.jobId, at: entry.retryAt! }));
   }
   markManual(jobId: string, orderId: number) {

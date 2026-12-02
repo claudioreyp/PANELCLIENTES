@@ -9,9 +9,11 @@ vi.mock("./qz-tray", () => ({ qzBridge: { dispatch: vi.fn() } }));
 vi.mock("./thermal-print", () => ({ renderThermalDocument: vi.fn(() => "<p>confirmed snapshot</p>") }));
 
 function job(id: string, kind: PosPrintJob["job_type"]): PosPrintJob {
-  return { id, order_id: 12, branch_id: 7, job_type: kind, status: "pending", retryable: false, payload: {
+  const created_at = new Date().toISOString();
+  return { id, order_id: 12, branch_id: 7, job_type: kind, created_at, status: "pending", retryable: false, payload: {
     snapshot_version: 1, printer_name: "POS-80", paper_width_mm: 80, copies: 1,
-    business: { name: "Test" }, branch: { name: "Test" }, order: { number: "ABC", id: 12 } as PosPrintJob["payload"]["order"], ticket: null,
+    business: { name: "Test" }, branch: { name: "Test" }, order: { number: "ABC", id: 12, channel: "takeaway", created_at } as PosPrintJob["payload"]["order"],
+    ticket: kind === "kitchen_ticket" ? { id: 33, order_id: 12, station: "kitchen", status: "queued", items: [], print_count: 0, created_at } : null,
   } };
 }
 

@@ -239,9 +239,9 @@ test("recovers after opening QZ without creating printer or order records", asyn
 
 test("submits automatic documents and both manual buttons print the selected document", async ({ page }) => {
   await prepare(page);
-  const order = { id: 12, business_id: 1, branch_id: 1, version: 3, status: "preparing", number: "TEST-12", folio: 4, created_at: "2026-09-12T17:00:00Z", source: "pos", channel: "takeaway", payment_status: "pending", subtotal: 30, total: 30, discount: 0, delivery_fee: 0, remaining_amount: 30, paid_amount: 0, payments: [], items: [{ id: 1, name: "Pizza de prueba", quantity: 1, unit_price: 30, line_total: 30, modifiers: [] }] };
+  const order = { id: 12, business_id: 1, branch_id: 1, version: 3, status: "preparing", number: "TEST-12", folio: 4, created_at: new Date().toISOString(), source: "pos", channel: "takeaway", payment_status: "pending", subtotal: 30, total: 30, discount: 0, delivery_fee: 0, remaining_amount: 30, paid_amount: 0, payments: [], items: [{ id: 1, name: "Pizza de prueba", quantity: 1, unit_price: 30, line_total: 30, modifiers: [] }] };
   const ticket = { id: 5, order_id: 12, branch_id: 1, sequence: 1, version: 2, created_at: order.created_at, status: "pending", context: { order_number: order.number, order_folio: order.folio, channel: order.channel, source: "pos", created_by_name: "Personal de pruebas" }, items: order.items };
-  const jobs = ["kitchen_ticket", "customer_receipt"].map((kind, index) => ({ id: `job-${index}`, order_id: 12, branch_id: 1, job_type: kind, status: "pending", retryable: false, payload: { snapshot_version: 1, printer_name: "POS-80 de pruebas", print_language: "escpos", paper_width_mm: 80, copies: 2, business: { name: "Restaurante de pruebas" }, branch: { name: "Sucursal de pruebas" }, order, ticket: kind === "kitchen_ticket" ? ticket : null } }));
+  const jobs = ["kitchen_ticket", "customer_receipt"].map((kind, index) => ({ id: `job-${index}`, order_id: 12, branch_id: 1, job_type: kind, status: "pending", retryable: false, created_at: order.created_at, payload: { snapshot_version: 1, printer_name: "POS-80 de pruebas", print_language: "escpos", paper_width_mm: 80, copies: 2, business: { name: "Restaurante de pruebas" }, branch: { name: "Sucursal de pruebas" }, order, ticket: kind === "kitchen_ticket" ? ticket : null } }));
   let confirmed = false;
   const manualRequests: unknown[] = [];
   await page.route("**/api/v1/orders/12/**", async (route) => {
@@ -282,7 +282,8 @@ test("submits automatic documents and both manual buttons print the selected doc
   expectRawJobs(automatic, expectedDocuments);
   expect(automatic[0].data[1].data).not.toContain("<h1>Comanda #1</h1>");
   expect(automatic[1].data[1].data).toContain("<h1>Comanda #1</h1>");
-  // A fresh page must not reprint automatic jobs. Each actual button creates one deliberate copy.
+  // Three days later, only the document requested by an operator should print.
+  await page.clock.setFixedTime(new Date(Date.now() + 3 * 86_400_000));
   await page.goto("/pedidos?order_id=12");
   const receiptButton = page.getByRole("button", { name: "Imprimir pedido", exact: true });
   await expect(receiptButton).toBeVisible();

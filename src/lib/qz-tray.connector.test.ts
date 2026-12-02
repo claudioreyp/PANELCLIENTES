@@ -121,6 +121,30 @@ describe("actual bundled QZ 2.2.6 signing protocol", () => {
     expect(connector.websocket.isActive()).toBe(false);
   });
 
+  it("withholds a late print signature from the socket and allows a subsequent manual copy", async () => {
+    const implementation = mocks.api.getMockImplementation()!;
+    let expired = false;
+    mocks.api.mockImplementation(async (path: string, options: { body?: string }) => {
+      const result = await implementation(path, options);
+      if (path.includes("/qz/sign?") && JSON.parse(signBodies.at(-1)!.request).call === "print") expired = true;
+      return result;
+    });
+    const { qzBridge } = await import("./qz-tray");
+    const options = {
+      branchId: 7, orderId: 17, printerName: "POS-80", paperWidth: 80 as const, copies: 1,
+      html: "<p>Comanda</p>", jobName: "Comanda", signal: new AbortController().signal,
+      beforeSend: vi.fn(), onSending: vi.fn(),
+    };
+    const assertCanSend = () => { if (expired) throw new Error("Automatic print expired"); };
+    await expect(qzBridge.dispatch({ ...options, assertCanSend })).rejects.toThrow("Failed to sign request");
+    expect(options.onSending).toHaveBeenCalledOnce();
+    expect(signBodies.map(({ request }) => JSON.parse(request).call)).toEqual(["printers.detail", "print"]);
+    expect(sent.filter(request => request.call === "print")).toHaveLength(0);
+
+    await qzBridge.dispatch(options);
+    expect(sent.filter(request => request.call === "print")).toHaveLength(1);
+  });
+
   it("fails closed when the connector hands the signer an unrecognized hash", async () => {
     const setHash = connector.api.setSha256Type.bind(connector.api);
     vi.spyOn(connector.api, "setSha256Type").mockImplementation((hasher) => {

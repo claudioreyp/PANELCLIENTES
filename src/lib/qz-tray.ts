@@ -44,7 +44,7 @@ let runtime: QzRuntime | null = null;
 let loading: Promise<QzRuntime> | null = null;
 let queue: Promise<unknown> = Promise.resolve();
 let connectedCertificate: string | null | undefined;
-type SigningOperation = { active: boolean; requests: Map<string, string> };
+type SigningOperation = { active: boolean; requests: Map<string, string>; assertCanSend?: () => void };
 
 async function loadRuntime() {
   if (runtime) return runtime;
@@ -98,9 +98,10 @@ function interrupted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   }).finally(() => cleanup());
 }
 
-function enqueue<T>(work: (operation: SigningOperation) => Promise<T>): Promise<T> {
+function enqueue<T>(work: (operation: SigningOperation) => Promise<T>, assertCanSend?: () => void): Promise<T> {
   const task = queue.then(async () => {
-    const operation: SigningOperation = { active: true, requests: new Map() };
+    assertCanSend?.();
+    const operation: SigningOperation = { active: true, requests: new Map(), assertCanSend };
     try { return await work(operation); }
     finally { operation.active = false; operation.requests.clear(); }
   });
@@ -150,6 +151,8 @@ async function connect(branchId: number, signal: AbortSignal, onState: (state: Q
       const assertCurrent = () => {
         signal.throwIfAborted();
         if (!operation.active) throw new QzError("error", "La solicitud de firma de QZ Tray ya no esta activa.");
+        // The SDK sends over the socket after our async signature resolves.
+        operation.assertCanSend?.();
       };
       if (config.mode === "signed" && (!qz.api?.setSha256Type || !crypto.subtle)) {
         throw new QzError("error", "El conector no permite verificar solicitudes firmadas. Actualiza QZ Tray y usa una conexion segura.");
@@ -239,6 +242,7 @@ export const qzBridge = {
     branchId: number; orderId?: number; printerName: string; paperWidth: 58 | 80;
     copies: number; html: string; jobName: string; signal: AbortSignal;
     printLanguage?: "pixel" | "escpos";
+    assertCanSend?: () => void;
     beforeSend: () => Promise<void>; onSending: () => void;
   }) {
     return enqueue(async (operation) => {
@@ -280,7 +284,7 @@ export const qzBridge = {
       // Rejection after invoking print is uncertain: the spooler may already
       // have accepted the document. The dispatcher must not replay it blindly.
       await interrupted(qz.print(config, data), signal);
-    });
+    }, options.assertCanSend);
   },
   disconnect() {
     return enqueue(closeConnection);

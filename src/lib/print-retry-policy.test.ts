@@ -1,5 +1,5 @@
-import { beforeEach, expect, it, vi } from "vitest";
-import { PrintPolicyError, PrintRetryPolicy, PRINT_RETRY_CUTOVER, type AutomaticPrintJob } from "./print-retry-policy";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { isAutomaticPrintFresh, PrintPolicyError, PrintRetryPolicy, PRINT_RETRY_CUTOVER, type AutomaticPrintJob } from "./print-retry-policy";
 
 function locks() {
   const queues = new Map<string, Promise<unknown>>();
@@ -9,9 +9,17 @@ function locks() {
     return task;
   } } as unknown as Pick<LockManager, "request">;
 }
-const fresh = (): AutomaticPrintJob => ({ id: "one", order_id: 12, created_at: new Date(PRINT_RETRY_CUTOVER + 1).toISOString(), status: "pending", retryable: false });
+const jobTimestamp = new Date(PRINT_RETRY_CUTOVER + 1).toISOString();
+const fresh = (): AutomaticPrintJob => ({
+  id: "one", order_id: 12, created_at: jobTimestamp, startedAt: jobTimestamp, status: "pending", retryable: false,
+});
 const signal = () => new AbortController().signal;
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  vi.useFakeTimers();
+  vi.setSystemTime(PRINT_RETRY_CUTOVER + 10);
+});
+afterEach(() => { vi.useRealTimers(); });
 
 it("persists initial plus one safe retry, with a one-second delay and no daily reset", async () => {
   let now = PRINT_RETRY_CUTOVER + 10;
@@ -28,13 +36,44 @@ it("persists initial plus one safe retry, with a one-second delay and no daily r
   expect(next.retries()).toEqual([]);
 });
 
-it.each([undefined, "invalid", new Date(PRINT_RETRY_CUTOVER - 1).toISOString()])("gives legacy creation %s exactly one final attempt", async created_at => {
+it.each([undefined, "invalid", new Date(PRINT_RETRY_CUTOVER - 3 * 86400000).toISOString(), new Date(PRINT_RETRY_CUTOVER + 86400000).toISOString()])("keeps missing, invalid, expired or future source %s manual", async startedAt => {
   const policy = new PrintRetryPolicy(2, 7, localStorage, locks());
   const send = vi.fn(async () => ({ outcome: "not_sent" as const }));
-  await policy.attempt({ ...fresh(), created_at }, signal(), send);
-  await policy.attempt({ ...fresh(), created_at }, signal(), send);
-  expect(send).toHaveBeenCalledTimes(1);
+  expect(policy.canAttempt({ ...fresh(), startedAt })).toBe(false);
+  expect(await policy.attempt({ ...fresh(), startedAt }, signal(), send)).toEqual({ attempted: false });
+  expect(send).not.toHaveBeenCalled();
   expect(policy.retries()).toEqual([]);
+});
+
+it("expires at exactly two minutes and does not schedule a retry at the deadline", async () => {
+  const job = fresh();
+  const start = Date.parse(jobTimestamp);
+  let now = start + 119_000;
+  const policy = new PrintRetryPolicy(2, 7, localStorage, locks(), () => now);
+  const send = vi.fn(async () => ({ outcome: "not_sent" as const }));
+  await policy.attempt(job, signal(), send);
+  expect(policy.retries()).toEqual([]);
+  expect(isAutomaticPrintFresh(job.startedAt, start + 119_999)).toBe(true);
+  now = start + 120_000;
+  expect(await policy.attempt(job, signal(), send)).toEqual({ attempted: false });
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("ignores a retained retry from three days ago, including entries written before expiration was stored", async () => {
+  const policy = new PrintRetryPolicy(2, 7, localStorage, locks());
+  const job = fresh();
+  const send = vi.fn(async () => ({ outcome: "not_sent" as const }));
+  await policy.attempt(job, signal(), send);
+  const retryAt = Date.now() + 1000;
+  localStorage.setItem("impulsa.print-retry.v1:2:7:legacy", JSON.stringify({
+    orderId: 12, attempts: 1, limit: 2, outcome: "not_sent", retryAt,
+  }));
+  expect(policy.retries()).toHaveLength(2);
+  vi.setSystemTime(Date.now() + 3 * 86400000);
+  expect(policy.retries()).toEqual([]);
+  expect(policy.canAttempt({ ...job, id: "legacy" })).toBe(false);
+  expect(await policy.attempt(job, signal(), send)).toEqual({ attempted: false });
+  expect(send).toHaveBeenCalledTimes(1);
 });
 
 it("serializes competing tabs and never retries an uncertain send", async () => {
@@ -46,7 +85,7 @@ it("serializes competing tabs and never retries an uncertain send", async () => 
 });
 
 it("keeps dismissal through the retry without canceling it, and separates new documents and scopes", async () => {
-  let now = PRINT_RETRY_CUTOVER;
+  let now = PRINT_RETRY_CUTOVER + 10;
   const lock = locks(), policy = new PrintRetryPolicy(2, 7, localStorage, lock, () => now);
   const send = vi.fn(async () => ({ outcome: "not_sent" as const }));
   await policy.attempt(fresh(), signal(), send);

@@ -312,7 +312,7 @@ async function mockTablesAndCommandasApi(page: Page, options: { seedArea?: boole
   function enqueuePrint(command?: KitchenTicket, manual = false) {
     const job = {
       id: `table-print-${printJobs.length + 1}`, order_id: 700, branch_id: 1,
-      job_type: command ? "kitchen_ticket" : "customer_receipt", status: "pending", retryable: false,
+      job_type: command ? "kitchen_ticket" : "customer_receipt", status: "pending", retryable: false, created_at: new Date().toISOString(),
       payload: structuredClone({ snapshot_version: 1, printer_name: "Mesa POS de prueba", print_language: "escpos", paper_width_mm: 80, copies: 1,
         business: { name: "Restaurante de prueba" }, branch: { name: "Sucursal de prueba" }, order: currentTableOrder(),
         ticket: command ? { ...command, context: { ...command.context, table_name: command.table_name, area_name: "Sala principal", actor_name: "Personal de prueba" } } : null,
