@@ -47,7 +47,9 @@ function errorDescriptor(body: unknown, status: number): ApiErrorDescriptor {
 function humanizeApiError(body: unknown, status: number): ApiErrorDescriptor {
   const descriptor = errorDescriptor(body, status);
   const normalizedCode = descriptor.code?.trim().toUpperCase();
-  const tableMessages: Record<string, string> = {
+  const messagesByCode: Record<string, string> = {
+    BRANCH_CLOSED: "Este pedido está fuera del horario de atención de la sucursal.",
+    PRODUCT_SCHEDULE_CLOSED: "Uno o más productos del pedido están fuera de su horario de venta.",
     AREA_TABLES_CHANGED: "Las mesas de esta zona cambiaron. Actualiza la lista antes de borrarla.",
     AREA_HAS_ACTIVE_TABLES: "La zona todavía contiene mesas activas. Confirma también su retirada del plano.",
     TABLE_HAS_ACTIVE_ORDER: "Esta mesa tiene una cuenta abierta. Ciérrala antes de borrarla.",
@@ -57,7 +59,7 @@ function humanizeApiError(body: unknown, status: number): ApiErrorDescriptor {
     ARCHIVE_IDEMPOTENCY_CONFLICT: "El borrado pendiente tiene otros datos. Comprueba su resultado antes de repetirlo.",
   };
   if (status === 401) return { message: "Tu sesión expiró. Vuelve a ingresar", code: normalizedCode };
-  if (normalizedCode && tableMessages[normalizedCode]) return { message: tableMessages[normalizedCode], code: normalizedCode };
+  if (normalizedCode && messagesByCode[normalizedCode]) return { message: messagesByCode[normalizedCode], code: normalizedCode };
   if (normalizedCode === "CATEGORY_LAST_VISIBLE_PRODUCTS") {
     return {
       code: normalizedCode,

@@ -131,6 +131,7 @@ export const test = base.extend<{ parityMock: ParityMock }>({
         if (apiPath === "/catalog") return json(route, catalog);
         if (apiPath === "/catalog/promotions") return json(route, []);
         if (apiPath === "/reports/dashboard") return json(route, dashboard(url, state.emptyDay));
+        if (apiPath === "/agent-attention") return json(route, []);
         if (apiPath === "/orders/printing/pending") return json(route, { branch_id: branch.id, items: [], next_after_order_id: null });
         if (apiPath === "/orders/workspace") {
           if (state.workspaceContract === "unsupported") return json(route, { detail: "Unsupported workspace contract", code: "API_CONTRACT_UNSUPPORTED" }, 404);

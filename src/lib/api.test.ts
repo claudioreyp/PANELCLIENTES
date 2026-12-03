@@ -103,4 +103,21 @@ describe("API transport errors", () => {
       message: "No puedes borrar esta categoría porque contiene los últimos productos visibles del restaurante.",
     });
   });
+
+  it.each([
+    ["BRANCH_CLOSED", "Este pedido está fuera del horario de atención de la sucursal."],
+    ["PRODUCT_SCHEDULE_CLOSED", "Uno o más productos del pedido están fuera de su horario de venta."],
+  ])("shows the reason for a %s rejection in Spanish", async (code, message) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(
+      JSON.stringify({ code, detail: "Schedule constraint" }),
+      { status: 409, headers: { "content-type": "application/json" } },
+    )));
+
+    localStorage.setItem("impulsa.authMode", "device");
+    try {
+      await expect(api("/orders", { method: "POST" })).rejects.toMatchObject({ status: 409, code, message });
+    } finally {
+      localStorage.removeItem("impulsa.authMode");
+    }
+  });
 });

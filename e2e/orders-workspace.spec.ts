@@ -204,6 +204,7 @@ async function mockOrdersApi(page: Page, options: MockOrdersApiOptions = {}) {
       });
     }
     if (request.method() === "GET" && path === "/catalog") return json(route, catalog);
+    if (request.method() === "GET" && path === "/agent-attention") return json(route, []);
     if (request.method() === "GET" && path === "/orders/printing/pending") return json(route, { branch_id: 1, items: [], next_after_order_id: null });
     if (request.method() === "GET" && path === "/settings/branches/1/delivery") return json(route, {
       version: 1, delivery_mode: "fixed", fixed_delivery_fee: 5, pos_quotes_supported: true,
@@ -291,13 +292,21 @@ async function mockOrdersApi(page: Page, options: MockOrdersApiOptions = {}) {
       orderRequestCount += 1;
       createdPayload = request.postDataJSON();
       const createdItems = Array.isArray(createdPayload?.items) ? createdPayload.items as Record<string, unknown>[] : [];
-      const subtotal = createdItems.reduce((sum, item) => {
-        const variantDelta = item.variant_name === "Familiar" ? 6 : 0;
-        const modifierDelta = Array.isArray(item.modifiers)
-          ? (item.modifiers as { price_delta?: number }[]).reduce((modifierSum, modifier) => modifierSum + Number(modifier.price_delta || 0), 0)
-          : 0;
-        return sum + (24 + variantDelta + modifierDelta) * Number(item.quantity || 1);
-      }, 0);
+      const items = createdItems.map((item, index) => {
+        const product = catalog.products.find(product => product.id === item.product_id)!;
+        const variant = product.variants.find(variant => variant.name === item.variant_name);
+        const modifiers = (Array.isArray(item.modifiers) ? item.modifiers : []).map(({ modifier_id }) =>
+          product.modifier_groups.flatMap(group => group.modifiers).find(modifier => modifier.id === modifier_id)!,
+        );
+        const unitPrice = product.price + (variant?.price_delta ?? 0) + modifiers.reduce((sum, modifier) => sum + modifier.price_delta, 0);
+        const quantity = Number(item.quantity);
+        return {
+          id: 91 + index, product_id: product.id, name: product.name, variant_name: variant?.name ?? "",
+          quantity, unit_price: unitPrice, line_total: unitPrice * quantity, status: "draft", notes: String(item.notes ?? ""),
+          modifiers: modifiers.map(({ id, name, price_delta }) => ({ modifier_id: id, name, price_delta })),
+        };
+      });
+      const subtotal = items.reduce((sum, item) => sum + item.line_total, 0);
       const deliveryFee = Number(createdPayload.delivery_fee || 0);
       const total = subtotal + deliveryFee + Number(options.authoritativeTotalDelta || 0);
       const detail = orderDetail(12, "0012", String(createdPayload?.customer_name || "Cliente de mostrador"), 8);
@@ -308,6 +317,7 @@ async function mockOrdersApi(page: Page, options: MockOrdersApiOptions = {}) {
       detail.order.delivery_fee = deliveryFee;
       detail.order.total = total;
       detail.order.version = 1;
+      detail.order.items = items;
       detail.payments = [];
       detail.payment_evidence = [];
       detail.tickets = [];
@@ -399,6 +409,7 @@ async function mockOrdersApi(page: Page, options: MockOrdersApiOptions = {}) {
   });
 
   return {
+    catalog,
     orders,
     details,
     workspaceQueries,
@@ -1107,7 +1118,53 @@ test("recovers a failed register lookup, preserves cash received, and charges th
   expect(mock.confirmIdempotencyKeys[0]).toBeTruthy();
 });
 
-test("requires choosing a cash session when more than one is open", async ({ page }) => {
+for (const sale of [
+  { label: "Efectivo", payments: [{ method: "cash", amount: 5 }] },
+  { label: "Tarjeta", payments: [{ method: "card", amount: 5 }] },
+  { label: "Yape", payments: [{ method: "yape", amount: 5 }] },
+  { label: "Plin", payments: [{ method: "plin", amount: 5 }] },
+  { label: "Múltiples métodos", payments: [{ method: "card", amount: 2 }, { method: "yape", amount: 3 }] },
+]) {
+  test(`counter sale of pan for S/ 5 with ${sale.label} records payment and one kitchen command`, async ({ page }) => {
+    const mock = await mockOrdersApi(page);
+    mock.catalog.branch.accepted_payment_methods = ["cash", "card", "yape", "plin"];
+    Object.assign(mock.catalog.products[0], { name: "Pan", price: 5, variants: [], modifier_groups: [] });
+    await page.goto("/pedidos");
+    await page.getByRole("button", { name: "Nuevo pedido" }).click();
+    const drawer = page.getByRole("dialog", { name: "Agrega un pedido" });
+    await drawer.getByRole("button", { name: "Agregar productos" }).click();
+    const picker = page.getByRole("dialog", { name: "Agregar productos" });
+    await picker.getByRole("button", { name: /Pan/ }).click();
+    await picker.getByRole("button", { name: "Guardar selección" }).click();
+    await drawer.getByRole("button", { name: "Continuar" }).click();
+
+    const checkout = page.getByRole("dialog", { name: "Cobrar al cliente" });
+    await checkout.getByRole("radio", { name: new RegExp(sale.label) }).check();
+    if (sale.label === "Efectivo") await checkout.getByLabel("Cantidad recibida").fill("5");
+    if (sale.payments.length > 1) {
+      await checkout.getByLabel("Cobrado con Tarjeta").fill("2");
+      await checkout.getByLabel("Cobrado con Yape").fill("3");
+    }
+    const writes: string[] = [];
+    page.on("request", request => {
+      if (request.method() === "POST") writes.push(new URL(request.url()).pathname);
+    });
+    await checkout.getByRole("button", { name: "Cobrar S/ 5.00" }).click();
+    await expect(page.getByText("Pedido pagado y enviado a cocina.")).toBeVisible();
+    expect(mock.getCreatedPayload()).toMatchObject({ channel: "counter", items: [{ product_id: 20, quantity: 1 }] });
+    expect(mock.paymentPayloads).toMatchObject(sale.payments);
+    expect(writes).toEqual([
+      "/api/v1/orders",
+      ...sale.payments.map(() => "/api/v1/orders/12/payments"),
+      "/api/v1/orders/12/confirm-and-send",
+    ]);
+    expect(mock.details.get(12)?.payment_summary).toEqual({ paid: 5, remaining: 0 });
+    expect(mock.details.get(12)?.tickets).toHaveLength(1);
+    expect(mock.details.get(12)?.tickets[0].items).toMatchObject([{ name: "Pan", quantity: 1, line_total: 5 }]);
+  });
+}
+
+test("requires choosing a register and uses its open cash session", async ({ page }) => {
   const mock = await mockOrdersApi(page, {
     cashRegisters: [
       { id: 91, name: "Caja principal", active: true },
@@ -1125,16 +1182,17 @@ test("requires choosing a cash session when more than one is open", async ({ pag
   const checkout = page.getByRole("dialog", { name: "Cobrar al cliente" });
   await checkout.getByRole("radio", { name: /Efectivo/ }).check();
   await checkout.getByLabel("Cantidad recibida").fill("24");
-  const sessionSelect = checkout.getByLabel("Turno de caja");
-  await expect(sessionSelect).toHaveValue("");
-  await checkout.getByRole("button", { name: /Cobrar/ }).click();
-  await expect(checkout.getByRole("alert")).toContainText("Selecciona la caja donde registrarás el cobro en efectivo");
-  await expect(sessionSelect).toHaveAttribute("aria-invalid", "true");
+  const register = checkout.getByLabel("Caja del cobro");
+  const collect = checkout.getByRole("button", { name: /Cobrar/ });
+  await expect(register).toHaveValue("");
+  await expect(collect).toBeDisabled();
+  expect(mock.paymentPayloads).toHaveLength(0);
 
-  await sessionSelect.selectOption("302");
-  await checkout.getByRole("button", { name: /Cobrar/ }).click();
+  await register.selectOption({ label: "Caja terraza" });
+  await expect(collect).toBeEnabled();
+  await collect.click();
   await expect(page.getByText("Pedido pagado y enviado a cocina.")).toBeVisible();
-  expect(mock.paymentPayloads).toMatchObject([{ method: "cash", cash_session_id: 302 }]);
+  expect(mock.paymentPayloads).toMatchObject([{ method: "cash", register_id: 92, cash_session_id: 302 }]);
   expect(mock.confirmPayloads).toEqual([{ expected_version: 2 }]);
 });
 
