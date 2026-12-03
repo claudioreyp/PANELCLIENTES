@@ -647,8 +647,8 @@ describe("Local fiscal emission", () => {
     const refresh = await screen.findByRole("button", { name: "Comprobar estado" });
     fireEvent.click(refresh);
     expect(await screen.findByRole("button", { name: "Descargar CDR" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Descargar PDF A4" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Descargar PDF A5" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Descargar PDF original de práctica · Hoja A4" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Descargar PDF original de práctica · Hoja A5" })).toBeEnabled();
     expect(screen.queryByLabelText("Formato de impresión")).toBeNull();
     expect(mocks.api.mock.calls.filter(([path]) => path.endsWith("/reconcile"))).toHaveLength(1);
     expect(mocks.api.mock.calls.some(([path]) => path === "/documents")).toBe(false);

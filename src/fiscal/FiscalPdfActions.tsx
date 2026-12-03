@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, ExternalLink, Printer } from "lucide-react";
-import { fiscalFileSuffix, downloadFiscalBlob, hasVerifiedPendingTicket, readFiscalPdf, readFiscalThermal, type FiscalDocument } from "./api";
+import { fiscalFileSuffix, fiscalPdfFormatLabel, downloadFiscalBlob, hasVerifiedPendingTicket, readFiscalPdf, readFiscalThermal, type FiscalDocument } from "./api";
 import { FiscalPdfPages } from "./FiscalPdfPages";
 import { hasPosTicket } from "./useFiscalDocumentUpdates";
 import "./fiscal-print.css";
 
-const formatLabels: Record<string, string> = { A4: "Hoja A4", A5: "Hoja A5", ticket58mm: "Ticket de 58 mm", ticket80mm: "Ticket de 80 mm" };
 type Props = { document: FiscalDocument; disabled: boolean; preloadTicket?: boolean; openTicket80?: boolean; onDownload: (id: string) => void };
 type Artifact = FiscalDocument["artifacts"][number];
 type Presentation = "original" | "pos";
@@ -42,7 +41,7 @@ function PrintPanel({ document, disabled, preloadTicket, openTicket80, onDownloa
         {presentation === "pos" ? <select value={width} onChange={event => { setWidth(event.target.value === "58" ? 58 : 80); setPreview(false); }}>
           {!pending && <option value={58}>Ticket de 58 mm</option>}<option value={80}>Ticket de 80 mm</option>
         </select> : <select value={artifact.format} onChange={event => { setFormat(event.target.value); setPreview(false); }}>
-          {files.map(file => <option key={file.id} value={file.format}>{formatLabels[file.format] || file.format}</option>)}
+          {files.map(file => <option key={file.id} value={file.format}>{fiscalPdfFormatLabel(file.format)}</option>)}
         </select>}
       </label>
     </div>

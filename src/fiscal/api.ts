@@ -3,6 +3,8 @@ import { api, apiBlob } from "../lib/api";
 export type FiscalType = "01" | "03" | "07" | "08";
 export const fiscalRegimeLabel = (value: string) => ({ NRUS: "Nuevo RUS", RER: "Régimen Especial de Renta", RMT: "Régimen MYPE Tributario", GENERAL: "Régimen General" }[value] || "Por confirmar");
 export const fiscalTypeLabel = (value: string) => ({ "01": "Factura", "03": "Boleta", "07": "Nota de crédito", "08": "Nota de débito" }[value] || "Comprobante");
+export const fiscalOriginalPdfLabel = (environment: string) => environment === "mock" ? "PDF original de práctica" : "PDF de APISUNAT";
+export const fiscalPdfFormatLabel = (format: string) => ({ A4: "Hoja A4", A5: "Hoja A5", ticket58mm: "Ticket de 58 mm", ticket80mm: "Ticket de 80 mm" }[format] || format);
 export type FiscalCustomer = { document_type?: "DNI" | "RUC" | null; document_number?: string; name?: string; email?: string };
 export type FiscalSeries = { id?: number; document_type: string; series: string; last_number: number; enabled: boolean };
 export type FiscalIssuer = {

@@ -6,7 +6,7 @@ import { Modal } from "../components/ui";
 import type { OrderDetail } from "../types";
 import { useIdentityLookup } from "./identityLookup";
 import { allFilesReady, awaitsFiscalReview, canPrintDocument, useFiscalDocumentUpdates } from "./useFiscalDocumentUpdates";
-import { downloadFiscalArtifact, downloadFiscalPdf, environmentLabel, fiscalApi, fiscalMoney, fiscalProviderMessage, fiscalStatusLabel, fiscalTerminal, fiscalTypeLabel, type FiscalDocument, type FiscalPreview, type FiscalRequest, type FiscalSettings, type FiscalType } from "./api";
+import { downloadFiscalArtifact, downloadFiscalPdf, environmentLabel, fiscalApi, fiscalMoney, fiscalOriginalPdfLabel, fiscalPdfFormatLabel, fiscalProviderMessage, fiscalStatusLabel, fiscalTerminal, fiscalTypeLabel, type FiscalDocument, type FiscalPreview, type FiscalRequest, type FiscalSettings, type FiscalType } from "./api";
 
 type Intent = { key: string; request: FiscalRequest & { preview_hash: string }; documentId?: string };
 type CustomerIdentification = "DNI" | "RUC" | "none";
@@ -326,7 +326,13 @@ export function FiscalEmissionDialog({ commercial = false, delegated = false, or
       {document.notes.length > 0 && <ul>{document.notes.map((note, index) => <li key={index}>{fiscalProviderMessage(note, "El comprobante tiene una observación.")}</li>)}</ul>}
       {isNote && readyToPrint && <FiscalPdfActions document={document} preloadTicket={submittedHere} disabled={busy} onDownload={id => void pdf(id)} />}
       <div className="local-fiscal-result-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={() => void refresh()}><RefreshCw aria-hidden="true" />Comprobar estado</button></div>
-      {["accepted", "rejected", "exception"].includes(document.local_status) && <div className="local-fiscal-result-actions">{document.artifacts.filter(artifact => artifact.kind !== "pdf" || (detailsOnly && document.local_status === "accepted")).map(artifact => <button key={artifact.id} type="button" className="button button-secondary" disabled={busy} onClick={() => void pdf(artifact.id)}><Download aria-hidden="true" />Descargar {artifact.kind.toUpperCase()}{artifact.kind === "pdf" && ` ${artifact.format}`}</button>)}</div>}
+      {["accepted", "rejected", "exception"].includes(document.local_status) && <div className="local-fiscal-result-actions">
+        {document.artifacts.filter(artifact => artifact.kind !== "pdf" || (detailsOnly && document.local_status === "accepted")).map(artifact =>
+          <button key={artifact.id} type="button" className="button button-secondary" disabled={busy} onClick={() => void pdf(artifact.id)}>
+            <Download aria-hidden="true" />Descargar {artifact.kind === "pdf"
+              ? `${fiscalOriginalPdfLabel(document.environment)} · ${fiscalPdfFormatLabel(artifact.format)}` : artifact.kind.toUpperCase()}
+          </button>)}
+      </div>}
     </section>}
     {(intent || document) && <div className="modal-form-actions"><button type="button" className="button button-secondary" onClick={onClose}>Cerrar</button></div>}
   </Modal>;

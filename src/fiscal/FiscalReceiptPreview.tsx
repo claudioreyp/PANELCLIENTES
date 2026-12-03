@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Download, Printer } from "lucide-react";
 import {
-  downloadFiscalBlob, environmentLabel, fiscalFileSuffix, fiscalProviderMessage, fiscalStatusLabel, fiscalTypeLabel,
+  downloadFiscalBlob, environmentLabel, fiscalFileSuffix, fiscalOriginalPdfLabel, fiscalProviderMessage, fiscalStatusLabel, fiscalTypeLabel,
   readFiscalPdf, readFiscalThermal, type FiscalDocument,
 } from "./api";
 import { FiscalPdfPages } from "./FiscalPdfPages";
@@ -79,15 +79,16 @@ function messageOf(cause: unknown, fallback: string) {
   return fallback;
 }
 
+type ReceiptFile = { blob: Blob; original: boolean };
+
 function PrintableFile({ doc, printer, thermal, originalId, confirmedAt }: {
   doc: FiscalDocument; printer: FiscalReceiptPrinter; thermal: boolean; originalId?: string; confirmedAt?: number | null;
 }) {
   const current = useRef({ doc, originalId });
   const controller = useRef<AbortController | null>(null);
-  const cached = useRef<Blob | null>(null);
-  const pending = useRef<Promise<Blob | null> | null>(null);
+  const requestStarted = useRef(false);
   const acting = useRef(false);
-  const [file, setFile] = useState<Blob | null>(null);
+  const [file, setFile] = useState<ReceiptFile | null>(null);
   const [error, setError] = useState("");
   const [printNotice, setPrintNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -97,34 +98,32 @@ function PrintableFile({ doc, printer, thermal, originalId, confirmedAt }: {
   useLayoutEffect(() => {
     const life = new AbortController();
     controller.current = life;
-    return () => { life.abort(); pending.current = null; controller.current = null; };
+    return () => { life.abort(); requestStarted.current = false; controller.current = null; };
   }, []);
 
-  const getFile = useCallback(async (): Promise<Blob | null> => {
-    if (cached.current) return cached.current;
-    if (pending.current) return pending.current;
+  const getFile = useCallback(async () => {
     const signal = controller.current?.signal;
-    if (!signal || signal.aborted) return null;
+    if (!signal || signal.aborted || requestStarted.current) return;
+    requestStarted.current = true;
     const { doc: target } = current.current;
     const getPdf = async () => {
       if (thermal) {
-        try { return await readFiscalThermal(target, width, signal); }
+        try { return { blob: await readFiscalThermal(target, width, signal), original: false }; }
         catch (cause) { if (signal.aborted || !current.current.originalId) throw cause; }
       }
       const latest = current.current;
       if (!latest.originalId) throw new Error("El ticket aún no está disponible.");
-      return readFiscalPdf(latest.doc, latest.originalId, signal);
+      return { blob: await readFiscalPdf(latest.doc, latest.originalId, signal), original: true };
     };
     setError("");
-    pending.current = getPdf().then(blob => {
-      if (signal.aborted) return null;
-      cached.current = blob; setFile(blob);
-      return blob;
-    }).catch(cause => {
-      if (!signal.aborted) setError(messageOf(cause, "No se pudo abrir el ticket.") + " Puedes reintentar con Imprimir o Guardar.");
-      return null;
-    }).finally(() => { if (!signal.aborted) pending.current = null; });
-    return pending.current;
+    try {
+      const result = await getPdf();
+      if (!signal.aborted) setFile(result);
+    } catch (cause) {
+      if (signal.aborted) return;
+      requestStarted.current = false;
+      setError(messageOf(cause, "No se pudo abrir el ticket."));
+    }
   }, [thermal, width]);
   // Each mounted file belongs to a single document and paper size. New evidence may
   // supply the original PDF after a failed thermal read without invalidating a ready file.
@@ -137,16 +136,14 @@ function PrintableFile({ doc, printer, thermal, originalId, confirmedAt }: {
 
   async function perform(action: "print" | "save") {
     const signal = controller.current?.signal;
-    if (!signal || signal.aborted || acting.current) return;
+    if (!signal || signal.aborted || acting.current || !file) return;
     const clickedAt = performance.now();
     acting.current = true; setBusy(true); setError(""); setPrintNotice("");
     try {
-      const pdf = cached.current ?? await getFile();
-      if (!pdf || signal.aborted) return;
-      if (action === "print") await printFiscalReceipt(doc, printer, pdf, signal, message => {
+      if (action === "print") await printFiscalReceipt(doc, printer, file.blob, signal, message => {
         if (!signal.aborted) setPrintNotice(message);
       }, clickedAt);
-      else downloadFiscalBlob(pdf, `${doc.file_name || doc.id}${fiscalFileSuffix(doc.environment)}-ticket${width}mm.pdf`);
+      else downloadFiscalBlob(file.blob, `${doc.file_name || doc.id}${fiscalFileSuffix(doc.environment)}-ticket${width}mm.pdf`);
     } catch (cause) {
       if (!signal.aborted) {
         setPrintNotice("");
@@ -158,12 +155,14 @@ function PrintableFile({ doc, printer, thermal, originalId, confirmedAt }: {
     }
   }
   return <>
-    {file ? <div className="local-pdf-view" data-format={`ticket${width}mm`}><FiscalPdfPages blob={file} continuous /></div>
+    {file?.original && <p>{fiscalOriginalPdfLabel(doc.environment)} · {width} mm</p>}
+    {file ? <div className="local-pdf-view" data-format={`ticket${width}mm`}><FiscalPdfPages blob={file.blob} continuous /></div>
       : !error && <p role="status">Preparando el ticket…</p>}
     {printNotice && <p role="status">{printNotice}</p>}
     {file && <small>Listo para imprimir{readySeconds !== null && ` · ${readySeconds.toLocaleString("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`}</small>}
     {error && <p role="alert">{error}</p>}
-    <ReceiptButtons disabled={busy || (!file && !error)} onPrint={() => void perform("print")} onSave={() => void perform("save")} />
+    {error && !file && <button type="button" className="button button-secondary" onClick={() => void getFile()}>Reintentar vista previa</button>}
+    <ReceiptButtons disabled={busy || !file} onPrint={() => void perform("print")} onSave={() => void perform("save")} />
   </>;
 }
 

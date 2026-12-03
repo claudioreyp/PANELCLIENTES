@@ -80,11 +80,19 @@ describe("Vista de impresión al registrar la venta", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Documento rechazado");
   });
 
-  it("recupera el original aceptado sólo en el tamaño configurado si falla el ticket POS", async () => {
+  it("muestra el origen y usa el mismo PDF aceptado para vista, impresión y descarga si falla el ticket POS", async () => {
     mocks.thermal.mockRejectedValue(new Error("No se pudo verificar el ticket."));
+    const originalPdf = new Blob(["%PDF-1.4 original"], { type: "application/pdf" });
+    mocks.original.mockResolvedValue(originalPdf);
     const target = { ...doc, artifacts: [file("A4"), file("ticket80mm"), file("ticket58mm")] };
     render(view(target));
-    await screen.findByRole("img");
+    expect(await screen.findByText("PDF de APISUNAT · 58 mm")).toBeVisible();
+    expect(mocks.pages).toHaveBeenCalledWith({ blob: originalPdf, continuous: true });
+    fireEvent.click(screen.getByRole("button", { name: "Imprimir" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Guardar" })).toBeEnabled());
+    expect(mocks.print.mock.calls[0][2]).toBe(originalPdf);
+    fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(mocks.save.mock.calls[0][0]).toBe(originalPdf);
     expect(mocks.original).toHaveBeenCalledExactlyOnceWith(target, "ticket58mm", expect.any(AbortSignal));
   });
 
@@ -95,13 +103,15 @@ describe("Vista de impresión al registrar la venta", () => {
     expect(mocks.thermal).not.toHaveBeenCalled();
   });
 
-  it("permite reintentar la descarga con Guardar y cancela una respuesta del documento anterior", async () => {
+  it("permite reintentar la vista antes de imprimir y cancela una respuesta del documento anterior", async () => {
     let resolveOld!: (pdf: Blob) => void;
     mocks.thermal.mockRejectedValueOnce(new Error("Sin conexión")).mockImplementationOnce(() =>
       new Promise<Blob>(resolve => { resolveOld = resolve; }));
     const modal = render(view(doc));
     expect(await screen.findByRole("alert")).toHaveTextContent("Sin conexión");
-    fireEvent.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Imprimir" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar vista previa" }));
     const oldSignal = mocks.thermal.mock.calls[1][2] as AbortSignal;
     mocks.printer.mockResolvedValue({ branchId: 8, paperWidth: 58 });
     modal.rerender(view({ ...doc, id: "boleta-b", order_id: 41 }, 8));
