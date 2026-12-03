@@ -97,8 +97,9 @@ export function NewOrderPaymentModal({
   const [mode, setMode] = useState<CheckoutMode>(null);
   const [tenders, setTenders] = useState<CheckoutTenderValues>({});
   const [submitted, setSubmitted] = useState(false);
-  const [cashLoading, setCashLoading] = useState(tableCheckout);
-  const [cashLoadError, setCashLoadError] = useState<string | null>(null);
+  const [cashLoading, setCashLoading] = useState(!forceDeferredPayment);
+  const [cashLoadError, setCashLoadError] = useState(false);
+  const [cashReadAttempt, setCashReadAttempt] = useState(0);
   const [registers, setRegisters] = useState<Register[]>([]);
   const [cashSessions, setCashSessions] = useState<CashSession[]>([]);
   const [chosenRegister, setChosenRegister] = useState<number | null>(null);
@@ -135,32 +136,30 @@ export function NewOrderPaymentModal({
 
   useEffect(() => {
     if (forceDeferredPayment) return;
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     setCashLoading(true);
+    setCashLoadError(false);
     Promise.all([
-      api<Register[]>(`/cash/registers?branch_id=${branch.id}`),
-      api<CashSession[]>(`/cash/sessions?branch_id=${branch.id}&status=open`),
+      api<Register[]>(`/cash/registers?branch_id=${branch.id}`, { signal }),
+      api<CashSession[]>(`/cash/sessions?branch_id=${branch.id}&status=open`, { signal }),
     ])
       .then(([nextRegisters, nextSessions]) => {
-        if (!active) return;
+        if (signal.aborted) return;
         const openSessions = nextSessions.filter((session) => session.status === "open");
         const permitted = nextRegisters.filter(register => register.active !== false && (!assignedRegisterIds || assignedRegisterIds.includes(register.id)));
         setRegisters(permitted);
         setCashSessions(openSessions);
         setCashSessionId(openSessions.length === 1 ? openSessions[0].id : null);
-        setCashLoadError(null);
       })
       .catch(() => {
-        if (!active) return;
-        setCashLoadError("No se pudieron cargar las cajas. Vuelve a abrir el cobro para reintentar.");
+        if (!signal.aborted) setCashLoadError(true);
       })
       .finally(() => {
-        if (active) setCashLoading(false);
+        if (!signal.aborted) setCashLoading(false);
       });
-    return () => {
-      active = false;
-    };
-  }, [branch.id, assignedRegisterIds, forceDeferredPayment]);
+    return () => controller.abort();
+  }, [branch.id, assignedRegisterIds, forceDeferredPayment, cashReadAttempt]);
 
   useEffect(() => {
     if (!showPlanError) return;
@@ -255,7 +254,7 @@ export function NewOrderPaymentModal({
 
             {forceDeferredPayment && !deferredReason && <p className="new-order-delivery-payment-warning" role="note"><TriangleAlert aria-hidden="true" /><span>Agrega un costo de envío para poder cobrar al momento.</span></p>}
 
-            {!deferred && tableCheckout && cashLoading && <p role="status">Consultando cajas…</p>}
+            {!deferred && (tableCheckout || !usesCash) && cashLoading && <p role="status">Consultando cajas…</p>}
             {tableRegisterReady && canChooseTableRegister && registerPicker}
             {tableRegisterReady && !canChooseTableRegister && (activeRegister
               ? <p className="new-order-cash-status"><Banknote aria-hidden="true" /><span>Caja del cobro · <strong>{activeRegister.name}</strong></span></p>
@@ -285,7 +284,10 @@ export function NewOrderPaymentModal({
             )}
 
             {!deferred && !tableCheckout && (registers.length > 1 || requiredRegisterId != null || assignedRegisterIds != null) && registerPicker}
-            {!deferred && cashLoadError && <p className="new-order-payment-error" role="alert">{cashLoadError}</p>}
+            {!deferred && cashLoadError && <div className="new-order-payment-error new-order-register-retry" role="alert">
+              <span>No se pudieron cargar las cajas.</span>
+              <button className="button button-secondary" type="button" disabled={locked} onClick={() => setCashReadAttempt(attempt => attempt + 1)}>Reintentar consulta</button>
+            </div>}
             {!deferred && mode === "cash" && (
               <section ref={modeSectionRef} className="new-order-cash-entry" aria-label="Cobro en efectivo">
                 <label>Cantidad recibida<input type="number" min="0" step="0.01" inputMode="decimal" value={tenders.cash || ""} onChange={(event) => changeTender("cash", event.target.value)} placeholder="S/ 0.00" disabled={locked} aria-invalid={cashAmountError || undefined} aria-describedby={cashAmountError ? errorId : undefined} /></label>
@@ -309,9 +311,9 @@ export function NewOrderPaymentModal({
               </section>
             )}
 
-            {!deferred && usesCash && (!tableCheckout || Boolean(activeRegister) && !cashLoadError) && (
+            {!deferred && usesCash && !cashLoadError && (!tableCheckout || Boolean(activeRegister)) && (
               <div ref={cashContextRef} className="new-order-cash-context">
-                {registerSessions.length > 1 && !cashLoading && !cashLoadError ? (
+                {registerSessions.length > 1 && !cashLoading ? (
                   <label className={`new-order-cash-session ${cashSessionError ? "invalid" : ""}`}>
                     Turno de caja
                     <select
@@ -333,7 +335,7 @@ export function NewOrderPaymentModal({
                     </select>
                   </label>
                 ) : (
-                  <div className={`new-order-cash-status ${cashLoadError ? "warning" : ""}`}>
+                  <div className="new-order-cash-status">
                     {cashLoading ? <><LoaderCircle className="spin" /><span>Consultando caja...</span></> : selectedCashSession ? <><Banknote /><span>Se registrará en <strong>{selectedRegister?.name || `Caja ${selectedCashSession.register_id}`}</strong>.</span></> : <><Banknote /><span>{activeRegisterId ? "El cobro abrirá el período de la caja seleccionada." : "La caja predeterminada abrirá su período al confirmar el cobro."}</span></>}
                   </div>
                 )}

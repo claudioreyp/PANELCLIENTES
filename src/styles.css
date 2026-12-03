@@ -2061,10 +2061,10 @@ label select { width: 100%; border: 1px solid var(--line); border-radius: 10px; 
 .new-order-cash-session select { min-height: 44px; }
 .new-order-cash-session.invalid select { border-color: #be5b52; background: #fff8f7; }
 .new-order-cash-status { min-height: 40px; margin-top: 10px; padding: 8px 10px; display: flex; align-items: center; gap: 8px; border-radius: 9px; color: #52645a; background: #edf6f1; font-size: .68rem; line-height: 1.4; }
-.new-order-cash-status.warning { color: #765c2d; background: #fff6df; }
 .new-order-cash-status svg { width: 17px; flex: 0 0 17px; }
 .new-order-payment-error { margin: 10px 0 0; padding: 9px 11px; border-radius: 9px; color: #943f38; background: #fbebea; font-size: .68rem; line-height: 1.45; }
 .new-order-payment-error:focus { outline: 3px solid rgba(190, 91, 82, .22); outline-offset: 2px; }
+.new-order-register-retry { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .new-order-payment-actions { min-height: 70px; padding: 11px 18px; display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid #e1e7e3; background: #fff; }
 .new-order-payment-actions .button { min-height: 44px; }
 .new-order-payment-actions .button-primary { min-width: 180px; }

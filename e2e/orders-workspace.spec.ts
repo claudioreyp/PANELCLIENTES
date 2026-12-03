@@ -204,6 +204,7 @@ async function mockOrdersApi(page: Page, options: MockOrdersApiOptions = {}) {
       });
     }
     if (request.method() === "GET" && path === "/catalog") return json(route, catalog);
+    if (request.method() === "GET" && path === "/orders/printing/pending") return json(route, { branch_id: 1, items: [], next_after_order_id: null });
     if (request.method() === "GET" && path === "/settings/branches/1/delivery") return json(route, {
       version: 1, delivery_mode: "fixed", fixed_delivery_fee: 5, pos_quotes_supported: true,
       delivery_policy: { neighborhoods: [], origin: null, outside_band_mode: "reject" },
@@ -1057,34 +1058,42 @@ test("previews configured products with notes and repeated options at every size
   if (process.env.IMPECCABLE_REVIEW === "1") await page.screenshot({ path: `.impeccable/review/detailed-new-preview-${test.info().project.name}.png`, animations: "disabled" });
 });
 
-test("registers the order total as cash and shows the correct change", async ({ page }) => {
+test("recovers a failed register lookup, preserves cash received, and charges the order once", async ({ page }) => {
   const mock = await mockOrdersApi(page);
   await page.goto("/pedidos");
   const drawer = await addPersonalPizzaToNewOrder(page);
+  await page.route("**/cash/registers?*", route => json(route, { detail: "Bad Gateway" }, 502), { times: 1 });
   await drawer.getByRole("button", { name: "Continuar" }).click();
 
   const checkout = page.getByRole("dialog", { name: "Cobrar al cliente" });
   await checkout.getByRole("radio", { name: /Múltiples métodos/ }).check();
   await checkout.getByLabel("Cobrado con Tarjeta").fill("20");
   await checkout.getByLabel("Cobrado con Transferencia bancaria").fill("20");
-  await expect(checkout.getByRole("alert")).toHaveText("Lo cobrado por medios distintos al efectivo no puede exceder el total.");
+  await expect(checkout.getByRole("alert").filter({ hasText: "Lo cobrado por medios distintos al efectivo" })).toHaveText("Lo cobrado por medios distintos al efectivo no puede exceder el total.");
   if (process.env.IMPECCABLE_REVIEW === "1") {
     await page.waitForTimeout(300);
     await page.screenshot({ path: `.impeccable/review/new-order-payment-multiple-error-${test.info().project.name}.png` });
   }
   await checkout.getByRole("radio", { name: /Efectivo/ }).check();
-  await expect(checkout.getByText("Caja principal")).toBeVisible();
   await checkout.getByLabel("Cantidad recibida").fill("50");
+  const pay = checkout.getByRole("button", { name: /^Cobrar/ });
+  await expect(pay).toBeDisabled();
+  await checkout.getByRole("button", { name: "Reintentar consulta" }).click();
+  await expect(checkout.getByText("Caja principal")).toBeVisible();
+  await expect(checkout.getByLabel("Cantidad recibida")).toHaveValue("50");
+  expect(mock.getOrderRequestCount()).toBe(0);
+  expect(mock.paymentPayloads).toHaveLength(0);
   await expect(checkout.getByText("Cambio", { exact: true }).locator("..")).toContainText("S/ 26.00");
   if (process.env.IMPECCABLE_REVIEW === "1") {
     await page.waitForTimeout(300);
     await page.screenshot({ path: `.impeccable/review/new-order-payment-cash-${test.info().project.name}.png` });
   }
-  await checkout.getByRole("button", { name: /Cobrar/ }).click();
+  await pay.click();
 
   await expect(page.getByText("Pedido pagado y enviado a cocina.")).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Pedido #8 \u00b7 #0012" })).toBeVisible();
   expect(mock.paymentPayloads).toHaveLength(1);
+  expect(mock.getOrderRequestCount()).toBe(1);
   expect(mock.paymentPayloads[0]).toMatchObject({
     method: "cash",
     amount: 24,

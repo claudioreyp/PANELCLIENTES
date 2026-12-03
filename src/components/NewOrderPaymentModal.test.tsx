@@ -64,6 +64,41 @@ it("assigns digital payments to the chosen authorized register even without an o
   expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ registerId: 3, mode: "yape" }));
 });
 
+it.each(["cash", "plin"] as const)("retries the register reads and preserves the %s payment until confirmed", async method => {
+  const register = { id: 3, name: "Caja principal", active: true };
+  let finishRead!: (registers: typeof register[]) => void;
+  vi.mocked(api)
+    .mockRejectedValueOnce(new Error("Bad Gateway"))
+    .mockResolvedValueOnce([])
+    .mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }))
+    .mockResolvedValueOnce([{ id: 5, register_id: 3, status: "open" }]);
+  const onConfirm = vi.fn();
+  render(<NewOrderPaymentModal branch={{ ...branch, accepted_payment_methods: ["cash", "plin"] }} total={3.5} busy={false} onClose={vi.fn()} onConfirm={onConfirm} />);
+  const choice = screen.getByRole("radio", { name: method === "cash" ? /Efectivo/ : /Plin/ });
+  fireEvent.click(choice);
+  if (method === "cash") fireEvent.change(screen.getByLabelText("Cantidad recibida"), { target: { value: "5" } });
+  const retry = await screen.findByRole("button", { name: "Reintentar consulta" });
+  const pay = screen.getByRole("button", { name: /^Cobrar/ });
+  expect(pay).toBeDisabled();
+  fireEvent.click(retry);
+  expect(pay).toBeDisabled();
+  expect(choice).toBeChecked();
+  expect(api).toHaveBeenCalledTimes(4);
+  expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual([
+    "/cash/registers?branch_id=1", "/cash/sessions?branch_id=1&status=open",
+    "/cash/registers?branch_id=1", "/cash/sessions?branch_id=1&status=open",
+  ]);
+  expect(vi.mocked(api).mock.calls.every(([, options]) => (options?.method ?? "GET") === "GET")).toBe(true);
+  finishRead([register]);
+  await waitFor(() => expect(pay).toBeEnabled());
+  expect(onConfirm).not.toHaveBeenCalled();
+  if (method === "cash") expect(screen.getByLabelText("Cantidad recibida")).toHaveValue(5);
+  fireEvent.click(pay);
+  expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    mode: method, registerId: 3, plan: expect.objectContaining({ payments: [expect.objectContaining({ method, amount: 3.5, cashSessionId: 5 })] }),
+  }));
+});
+
 describe("table checkout register", () => {
   const sala = { id: 2, name: "Sala", active: true };
   const bar = { id: 3, name: "Bar", active: true };
