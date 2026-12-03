@@ -1,8 +1,8 @@
 import { useId, useState } from "react";
 import catalog from "../../data/ubigeo-inei.json";
 
-export function UbigeoField({ value, onChange, disabled }: {
-  value: string | null; onChange: (code: string | null) => void; disabled: boolean;
+export function UbigeoField({ value, onChange, disabled, required = true }: {
+  value: string | null; onChange: (code: string | null) => void; disabled: boolean; required?: boolean;
 }) {
   const id = useId();
   const match = catalog.find((entry) => entry.code === value);
@@ -15,12 +15,12 @@ export function UbigeoField({ value, onChange, disabled }: {
   const provinces = [...new Map(catalog.filter((entry) => entry.code.startsWith(department)).map((entry) => [entry.code.slice(0, 4), entry.province])).entries()];
   const districts = catalog.filter((entry) => entry.code.startsWith(province));
   return <fieldset className="sunat-ubigeo" disabled={disabled}>
-    <legend>Ubigeo del negocio</legend>
+    <legend>Ubigeo del negocio{!required && " (opcional)"}</legend>
     {manual ? <label htmlFor={`${id}-code`}>Código de ubigeo
-      <input id={`${id}-code`} required pattern="[0-9]{6}" value={value ?? ""} inputMode="numeric" maxLength={6} placeholder="6 dígitos" aria-describedby={`${id}-help`} onChange={(event) => onChange(event.target.value || null)} />
+      <input id={`${id}-code`} required={required} pattern="[0-9]{6}" value={value ?? ""} inputMode="numeric" maxLength={6} placeholder="6 dígitos" aria-describedby={`${id}-help`} onChange={(event) => onChange(event.target.value || null)} />
     </label> : <div className="sunat-ubigeo-selects">
       <label htmlFor={`${id}-department`}>Departamento
-        <select id={`${id}-department`} required value={department} onChange={(event) => { onChange(null); setSelection({ department: event.target.value, province: "", value: null }); }}>
+        <select id={`${id}-department`} required={required} value={department} onChange={(event) => { onChange(null); setSelection({ department: event.target.value, province: "", value: null }); }}>
           <option value="">Seleccionar departamento</option>{departments.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
         </select>
       </label>

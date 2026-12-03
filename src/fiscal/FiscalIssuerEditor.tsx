@@ -48,7 +48,7 @@ export function FiscalIssuerEditor({ issuer, onCancel, onSaved }: {
   const legalName = draft.legalName ?? identity.name ?? "";
   const nrus = draft.regime === "NRUS";
   const requiresReduced = !nrus && draft.product === "reduced";
-  const allowed = !!draft.regime && confirmed && (!requiresReduced || reduced) && !!legalName.trim() && draft.source.trim().length >= 5;
+  const allowed = !!draft.regime && confirmed && (!requiresReduced || reduced) && !!legalName.trim();
   useDirtyRegistration({ dirty, saving, save: null });
 
   function field<K extends keyof typeof draft>(key: K, value: typeof draft[K]) {
@@ -92,8 +92,8 @@ export function FiscalIssuerEditor({ issuer, onCancel, onSaved }: {
             onChange={e => { setLookup(true); setConfirmed(false); setDraft({ ...draft, ruc: e.target.value, legalName: null }); }} /></label>
           <label>Razón social del emisor<input required maxLength={180} value={legalName} onChange={e => field("legalName", e.target.value)} /></label>
           {identity.message && <p className="local-fiscal-full fiscal-hint" role="status">{identity.message}</p>}
-          <label className="local-fiscal-full">Dirección fiscal<input required maxLength={300} value={draft.address} onChange={e => field("address", e.target.value)} /></label>
-          <div className="local-fiscal-full"><UbigeoField value={draft.ubigeo || null} onChange={value => field("ubigeo", value || "")} disabled={!enabled || saving} /></div>
+          <label className="local-fiscal-full">Dirección fiscal (opcional)<input maxLength={300} value={draft.address} onChange={e => field("address", e.target.value)} /></label>
+          <div className="local-fiscal-full"><UbigeoField required={false} value={draft.ubigeo || null} onChange={value => field("ubigeo", value || "")} disabled={!enabled || saving} /></div>
           <div className="local-fiscal-full"><RegimeHelp value={draft.regime} onChange={value => field("regime", value)} /></div>
           {draft.regime && !nrus && <>
             <label>Impuestos de los productos<select value={draft.product} onChange={e => field("product", e.target.value)}>
@@ -106,8 +106,8 @@ export function FiscalIssuerEditor({ issuer, onCancel, onSaved }: {
             {requiresReduced && <label className="local-fiscal-full local-fiscal-check"><input type="checkbox" required checked={reduced}
               onChange={e => { setReduced(e.target.checked); setConfirmed(false); }} />Verifiqué que el emisor cumple los requisitos de la tasa reducida.</label>}
           </>}
-          <label className="local-fiscal-full">Fuente de verificación<textarea required minLength={5} maxLength={2000} rows={2} value={draft.source}
-            placeholder="Ficha RUC y fecha de revisión" onChange={e => field("source", e.target.value)} /></label>
+          <label className="local-fiscal-full">Fuente de verificación (opcional)<textarea maxLength={2000} rows={2} value={draft.source}
+            placeholder="Documento que consultaste" onChange={e => field("source", e.target.value)} /></label>
           <label className="local-fiscal-full local-fiscal-check"><input type="checkbox" required checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
             Confirmo que los datos y el régimen coinciden con la ficha RUC del restaurante.</label>
         </div>

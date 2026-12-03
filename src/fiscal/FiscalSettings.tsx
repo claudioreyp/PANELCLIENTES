@@ -102,9 +102,9 @@ function BranchFiscalSettings({ onLink }: { onLink?: () => void }) {
           <div><dt>RUC</dt><dd>{issuer.ruc}</dd></div>
           <div><dt>Régimen tributario</dt><dd>{fiscalRegimeLabel(issuer.tax_regime)}</dd></div>
           <div><dt>Ambiente</dt><dd>{environmentLabel(issuer.environment)}</dd></div>
-          <div><dt>Dirección fiscal</dt><dd>{issuer.address}</dd></div>
-          <div><dt>Ubigeo</dt><dd>{issuer.ubigeo}</dd></div>
-        </dl> : <p>Registra el RUC, el régimen y el domicilio fiscal para vincular esta sucursal.</p>}
+          {issuer.address && <div><dt>Dirección fiscal</dt><dd>{issuer.address}</dd></div>}
+          {issuer.ubigeo && <div><dt>Ubigeo</dt><dd>{issuer.ubigeo}</dd></div>}
+        </dl> : <p>Registra el RUC, la razón social y el régimen tributario para vincular esta sucursal.</p>}
         {onLink && <button type="button" className="button button-secondary" disabled={!enabled} onClick={() => {
           setEditing(true); setTaxNotice(""); setError("");
         }}>{issuer ? "Editar ficha fiscal" : "Registrar ficha fiscal"}</button>}

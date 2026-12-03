@@ -110,7 +110,7 @@ test("el dueño registra la ficha de su sucursal y vincula una boleta de Nuevo R
     if (route.request().method() === "PUT") {
       expect(route.request().headers()["x-branch-id"]).toBe("8");
       issuer = { ...route.request().postDataJSON(), version: 1 };
-      expect(issuer).toMatchObject({ environment: "production", series: [], tax_regime: "NRUS" });
+      expect(issuer).toMatchObject({ environment: "production", series: [], tax_regime: "NRUS", address: "", ubigeo: "", verification_note: "" });
     }
     return route.fulfill({ json: { configured: !!issuer, issuer, production_enabled: linked } });
   });
@@ -130,11 +130,7 @@ test("el dueño registra la ficha de su sucursal y vincula una boleta de Nuevo R
   await page.getByRole("button", {name: "Registrar ficha fiscal"}).click();
   await page.getByLabel("RUC del emisor").fill("20999999991");
   await expect(page.getByLabel("Razón social del emisor")).toHaveValue("Restaurante de muestra");
-  await page.getByLabel("Dirección fiscal").fill("Calle de muestra 100");
-  await page.getByRole("button", {name: "Escribir el código a mano"}).click();
-  await page.getByLabel("Código de ubigeo").fill("150101");
   await page.getByLabel("Régimen tributario", {exact:true}).selectOption("NRUS");
-  await page.getByLabel("Fuente de verificación").fill("Ficha RUC de muestra");
   await page.getByLabel(/Confirmo que los datos/).check();
   await page.getByRole("button", {name: "Guardar ficha fiscal"}).click();
   await expect(page.getByText("Ficha fiscal guardada.")).toBeVisible();

@@ -11,7 +11,7 @@ export default function FiscalBusinessDetails({ onOpen }: { onOpen: () => void }
       : issuer ? <dl className="local-fiscal-summary">
         <div><dt>Razón social</dt><dd>{issuer.legal_name}</dd></div>
         <div><dt>RUC</dt><dd>{issuer.ruc}</dd></div>
-        <div><dt>Dirección fiscal</dt><dd>{issuer.address}</dd></div>
+        {issuer.address && <div><dt>Dirección fiscal</dt><dd>{issuer.address}</dd></div>}
         <div><dt>Régimen tributario</dt><dd>{fiscalRegimeLabel(issuer.tax_regime)}</dd></div>
       </dl> : <p role="status">{query.loading ? "Consultando el emisor…" : "Emisor pendiente de configurar."}</p>}
     <footer className="settings-form-actions"><button type="button" className="button button-secondary" onClick={onOpen}>Configurar en SUNAT</button></footer>

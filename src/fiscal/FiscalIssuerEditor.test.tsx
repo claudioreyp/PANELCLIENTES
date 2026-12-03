@@ -12,24 +12,34 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it.each(["NRUS", "RMT"])("registra una ficha %s con la razón social consultada y mantiene las series en Vinculación", async regime => {
+it.each([
+  {regime: "NRUS", note: "Ficha RUC revisada"},
+  {regime: "RMT", note: ""},
+  {regime: "RMT", note: "F"},
+])("registra una ficha $regime con razón social consultada y fuente opcional '$note'", async ({regime, note}) => {
   const saved = vi.fn();
   render(<FiscalIssuerEditor issuer={null} onSaved={saved} onCancel={() => {}} />);
   fireEvent.change(screen.getByLabelText("RUC del emisor"), {target: {value: "20999999991"}});
   await waitFor(() => expect(screen.getByLabelText("Razón social del emisor")).toHaveValue("Empresa de muestra"));
-  fireEvent.change(screen.getByLabelText("Dirección fiscal"), {target: {value: "Calle de muestra 100"}});
+  fireEvent.change(screen.getByLabelText("Dirección fiscal (opcional)"), {target: {value: "Calle de muestra 100"}});
   fireEvent.click(screen.getByText("Escribir el código a mano"));
   fireEvent.change(screen.getByLabelText("Código de ubigeo"), {target: {value: "150101"}});
   fireEvent.change(screen.getByLabelText("Régimen tributario"), {target: {value: regime}});
-  fireEvent.change(screen.getByLabelText("Fuente de verificación"), {target: {value: "Ficha RUC revisada"}});
+  const source = screen.getByLabelText(/Fuente de verificación/i);
+  expect(source).not.toBeRequired();
+  fireEvent.change(source, {target: {value: note}});
+  const save = screen.getByRole("button", {name: "Guardar ficha fiscal"});
+  expect(save).toBeDisabled();
   fireEvent.click(screen.getByRole("checkbox", {name: /Confirmo/}));
-  fireEvent.click(screen.getByRole("button", {name: "Guardar ficha fiscal"}));
+  expect(save).toBeEnabled();
+  fireEvent.click(save);
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
   expect(api.mock.calls.map(([path]) => path)).toEqual(["/identity-lookup", "/settings"]);
   expect(JSON.parse(api.mock.calls[0][1].body)).toEqual({usage: "issuer", document_type: "RUC", document_number: "20999999991"});
   const body = JSON.parse(api.mock.calls[1][1].body);
   expect(body).toMatchObject({ruc: "20999999991", expected_version: 0, tax_regime: regime, verification_confirmed: true,
     environment: "production", series: [], legal_name: "Empresa de muestra", ubigeo: "150101"});
+  expect(body.verification_note ?? "").toBe(note);
   expect(body.tax_profiles).toEqual(regime === "NRUS" ? {} : {delivery: {affectation: "10", tax_rate: "18.00"}});
 });
 
@@ -69,9 +79,11 @@ it("conserva el perfil tributario del producto y la versión al editar una ficha
   } as unknown as FiscalIssuer;
   const saved = vi.fn();
   render(<FiscalIssuerEditor issuer={issuer} onSaved={saved} onCancel={() => {}} />);
-  fireEvent.change(screen.getByLabelText("Dirección fiscal"), {target: {value: "Calle dos"}});
+  fireEvent.change(screen.getByLabelText("Dirección fiscal (opcional)"), {target: {value: "Calle dos"}});
   fireEvent.click(screen.getByRole("checkbox", {name: /Confirmo/}));
   fireEvent.click(screen.getByRole("button", {name: "Guardar ficha fiscal"}));
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
-  expect(JSON.parse(api.mock.calls[0][1].body)).toMatchObject({expected_version: 4, address: "Calle dos", tax_profiles: issuer.tax_profiles, series: []});
+  expect(JSON.parse(api.mock.calls[0][1].body)).toMatchObject({
+    expected_version: 4, address: "Calle dos", verification_note: "Ficha revisada", tax_profiles: issuer.tax_profiles, series: [],
+  });
 });
