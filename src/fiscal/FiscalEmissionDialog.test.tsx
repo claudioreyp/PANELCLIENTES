@@ -274,10 +274,11 @@ describe("Local fiscal emission", () => {
   it.each(["03", "01"] as const)("envía %s en producción con un clic explícito y un único correlativo", async type => {
     const normal = mocks.api.getMockImplementation()!;
     const production = { ...issuer, environment: "production" as const, tax_regime: "RMT" as const };
+    const series = type === "03" ? "B001" : "F001";
     mocks.api.mockImplementation((path, options) => {
       if (path === "/settings") return Promise.resolve({ configured: true, issuer: production, production_enabled: true });
       if (path === "/previews") return Promise.resolve({ ...preview, environment: "production", snapshot: { ...preview.snapshot, document_type: type, issuer: production, customer: JSON.parse(options.body).customer } });
-      if (path === "/documents") return Promise.resolve({ ...accepted, environment: "production", document_type: type });
+      if (path === "/documents") return Promise.resolve({ ...accepted, environment: "production", document_type: type, series });
       return normal(path, options);
     });
     view(type, { ...order, total: 30, delivery_fee: 0 });
@@ -293,7 +294,8 @@ describe("Local fiscal emission", () => {
     expect(mocks.api.mock.calls.filter(([path]) => path === "/documents")).toHaveLength(0);
     fireEvent.click(issue);
     fireEvent.click(issue);
-    expect(await screen.findByText(/Aceptado$/)).toBeVisible();
+    expect(await screen.findByRole("region", { name: "Vista del PDF del comprobante" })).toBeVisible();
+    expect(screen.getByText(`${type === "03" ? "Boleta" : "Factura"} ${series}-00000001`)).toBeVisible();
     expect(mocks.api.mock.calls.filter(([path]) => path === "/documents")).toHaveLength(1);
     expect(mocks.api.mock.calls.filter(([path]) => path === "/previews")).toHaveLength(1);
     expect(mocks.api.mock.calls.find(([path]) => path === "/documents")![1].idempotencyKey).toMatch(/^fiscal-/);
@@ -518,7 +520,7 @@ describe("Local fiscal emission", () => {
       fireEvent.click(screen.getByRole("checkbox"));
       expect(confirm).toBeEnabled();
       fireEvent.click(confirm);
-      await screen.findByText(/Aceptado$/);
+      await screen.findByRole("region", { name: "Vista del PDF del comprobante" });
       expect(mocks.api.mock.calls.filter(([path]) => path === "/documents")).toHaveLength(1);
     }
   });
@@ -530,7 +532,7 @@ describe("Local fiscal emission", () => {
     expect(confirm).toBeDisabled();
     expect(mocks.api.mock.calls.filter(([path]) => path === "/documents")).toHaveLength(0);
     fireEvent.click(screen.getByRole("checkbox")); fireEvent.click(confirm);
-    await screen.findByText(/Aceptado$/);
+    await screen.findByRole("region", { name: "Vista del PDF del comprobante" });
     const call = mocks.api.mock.calls.find(([path]) => path === "/documents")!;
     expect(JSON.parse(call[1].body)).toEqual({ order_id: 901, expected_version: 3, document_type: "03", customer: { document_type: "DNI", document_number: "00123456" }, preview_hash: "server-hash" });
     expect(call[1].idempotencyKey).toMatch(/^fiscal-/);
@@ -580,7 +582,7 @@ describe("Local fiscal emission", () => {
     expect(await screen.findByText("Cliente sin documento")).toBeVisible();
     const recover = screen.getByRole("button", { name: "Recuperar resultado" });
     await waitFor(() => expect(recover).toBeEnabled()); fireEvent.click(recover);
-    await screen.findByText(/Aceptado$/);
+    await screen.findByRole("region", { name: "Vista del PDF del comprobante" });
     const calls = mocks.api.mock.calls.filter(([path]) => path === "/documents");
     expect(calls).toHaveLength(2);
     expect(calls[0][1].idempotencyKey).toBe(calls[1][1].idempotencyKey);
@@ -615,7 +617,8 @@ describe("Local fiscal emission", () => {
     const recover = await screen.findByRole("button", { name: "Recuperar resultado" });
     await waitFor(() => expect(recover).toBeEnabled());
     expect(screen.getByText("DNI 00123456")).toBeVisible();
-    fireEvent.click(recover); await screen.findByText(/Aceptado$/);
+    fireEvent.click(recover);
+    await screen.findByRole("region", { name: "Vista del PDF del comprobante" });
     const calls = mocks.api.mock.calls.filter(([path]) => path === "/documents");
     expect(calls).toHaveLength(2);
     expect(calls[1][1].idempotencyKey).toBe(first.idempotencyKey);

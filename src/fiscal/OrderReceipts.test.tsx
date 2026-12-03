@@ -74,22 +74,21 @@ describe("Impresión y emisión por sucursal", () => {
     rendered.unmount(); expect(signals.every(signal => signal.aborted)).toBe(true);
     expect(state.api.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
   });
-  it("conserva el estado pendiente y el aviso SOAP aunque el ticket comercial ya esté disponible", async () => {
+  it.each([["01", "F001"], ["03", "B001"]])("muestra el estado y el aviso SOAP de %s solo al consultar los archivos fiscales", async (type, series) => {
     state.commercial = true;
     const normal = state.api.getMockImplementation()!;
     const message = "No tiene el perfil para enviar comprobantes electronicos - Detalle: Rejected by policy.";
-    const pending = { ...doc, local_status: "pending", provider_status: "PENDIENTE", pos_thermal_available: true,
-      faults: [{ faultcode: { _text: "soap-env:Client.0111" }, faultstring: { _text: message } }] };
+    const pending = { ...doc, document_type: type, series, local_status: "pending", provider_status: "PENDIENTE", pos_thermal_available: true,
+      faults: [{ faultcode: { _text: "soap-env:Client.0111" }, faultstring: { _text: message } }], notes: ["Observación del emisor"] };
     state.api.mockImplementation((path, options) => path === "/documents?order_id=123" ? Promise.resolve({ items: [pending] })
       : path === "/documents/documento" ? Promise.resolve(pending) : normal(path, options));
     view();
-    const row = await screen.findByRole("button", { name: /Factura F001-00000001/ });
-    expect(row).toHaveTextContent("Pendiente de respuesta");
+    const row = await screen.findByRole("button", { name: new RegExp(`${series}-00000001`) });
+    expect(row).not.toHaveTextContent("Pendiente de respuesta");
     expect(row).toHaveTextContent("Listo para imprimir");
     fireEvent.click(row);
     const preview = within(await screen.findByRole("region", { name: "Vista previa del comprobante" }));
-    expect(preview.getByText(/Estado fiscal: Pendiente de respuesta/)).toBeVisible();
-    expect(preview.getByRole("alert")).toHaveTextContent(`soap-env:Client.0111 · ${message}`);
+    expect(preview.queryByText(/Pendiente de respuesta|0111|Observación del emisor/)).toBeNull();
     expect(await preview.findByText("Listo para imprimir")).toBeVisible();
     expect(preview.getAllByRole("button").map(item => item.textContent)).toEqual(["Imprimir", "Guardar"]);
     expect(preview.getByRole("button", { name: "Imprimir" })).toBeEnabled();
@@ -100,13 +99,14 @@ describe("Impresión y emisión por sucursal", () => {
     const details = within(await screen.findByRole("region", { name: "Estado del comprobante" }));
     expect(details.getByText("Pendiente de respuesta")).toBeVisible();
     expect(details.getByRole("alert")).toHaveTextContent(`soap-env:Client.0111 · ${message}`);
+    expect(details.getByText("Observación del emisor")).toBeVisible();
     expect(state.api.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
   });
   it("mantiene el seguimiento al cerrar el diálogo y abre el comprobante listo sin recargar el pedido", async () => {
     const previous = state.api.getMockImplementation()!;
     const queued = { ...doc, local_status: "queued", artifacts: [] };
     state.api.mockImplementation((path, options) => path === "/documents?order_id=123" ? Promise.resolve({ items: [queued] })
-      : path === "/documents/documento" ? Promise.resolve(doc) : previous(path, options));
+      : path === "/documents/documento" ? Promise.resolve({ ...doc, provider_status: "ACEPTADO", pos_thermal_available: true }) : previous(path, options));
     view();
     const history = await screen.findByRole("region", { name: "Comprobantes del pedido" });
     fireEvent.click(within(history).getByRole("button", { name: /Factura F001/ }));
@@ -115,7 +115,8 @@ describe("Impresión y emisión por sucursal", () => {
     try {
       fireEvent.click(screen.getByRole("button", { name: "Cerrar" }));
       await act(async () => { await vi.advanceTimersByTimeAsync(600); });
-      expect(within(history).getByText("Aceptado")).toBeVisible();
+      expect(within(history).getByText(/Listo para imprimir/)).toBeVisible();
+      expect(within(history).queryByText("Aceptado")).toBeNull();
       const reads = state.api.mock.calls.length;
       fireEvent.click(within(history).getByRole("button", { name: /Factura F001/ }));
       await act(async () => {});

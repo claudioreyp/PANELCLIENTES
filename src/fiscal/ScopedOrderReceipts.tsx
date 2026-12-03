@@ -99,13 +99,16 @@ export default function ScopedOrderReceipts({ order, disabled, onPrint, children
   const history = (documents?.length || error || configError) ? <section className="local-fiscal-history" aria-label="Comprobantes del pedido">
     <h3>Comprobantes del pedido</h3>
     {(error || configError) && <div role="alert"><p>{[error, configError && "No se pudo consultar el régimen del negocio."].filter(Boolean).join(" ")}</p><button className="button button-secondary" onClick={() => setRevision(value => value + 1)}>Volver a consultar</button></div>}
-    {documents?.map(document => <div key={document.id}>
-      <button type="button" className="local-fiscal-document-row" onClick={() => openExisting(document)}>
-        <span><strong>{fiscalTypeLabel(document.document_type)} {document.series}-{String(document.number).padStart(8, "0")}</strong><small>{environmentLabel(document.environment)}{hasPosTicket(document) && " · Listo para imprimir"}</small></span>
-        <span className={`local-fiscal-status fiscal-${document.local_status}`}>{fiscalStatusLabel(document.local_status)}</span>
-      </button>
-      {["01", "03"].includes(document.document_type) && <button type="button" className="receipt-saved-client" onClick={() => openExisting(document, true)}>Estado y archivos fiscales</button>}
-    </div>)}
+    {documents?.map(document => {
+      const isSale = ["01", "03"].includes(document.document_type);
+      return <div key={document.id}>
+        <button type="button" className="local-fiscal-document-row" onClick={() => openExisting(document)}>
+          <span><strong>{fiscalTypeLabel(document.document_type)} {document.series}-{String(document.number).padStart(8, "0")}</strong><small>{environmentLabel(document.environment)}{hasPosTicket(document) && " · Listo para imprimir"}</small></span>
+          {!isSale && <span className={`local-fiscal-status fiscal-${document.local_status}`}>{fiscalStatusLabel(document.local_status)}</span>}
+        </button>
+        {isSale && <button type="button" className="receipt-saved-client" onClick={() => openExisting(document, true)}>Estado y archivos fiscales</button>}
+      </div>;
+    })}
   </section> : null;
   return <>
     {children({ print, history })}

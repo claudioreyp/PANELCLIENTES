@@ -47,6 +47,7 @@ describe("Vista de impresión al registrar la venta", () => {
       mocks.printer.mockResolvedValue(printer);
       render(view(target));
       expect(await screen.findByRole("img", { name: "Ticket generado" })).toBeVisible();
+      expect(screen.queryByText(/Pendiente de respuesta|Aceptado/)).toBeNull();
       expect(screen.getAllByRole("button").map(button => button.textContent)).toEqual(["Imprimir", "Guardar"]);
       expect(screen.queryByRole("combobox")).toBeNull();
       expect(mocks.pages).toHaveBeenCalledWith({ blob: pdf, continuous: true });
@@ -77,7 +78,8 @@ describe("Vista de impresión al registrar la venta", () => {
     modal.rerender(view({ ...doc, local_status: "rejected", faults: [{ message: "Documento rechazado por el proveedor." }] }));
     expect(screen.queryByRole("img")).toBeNull();
     expect(screen.getByRole("button", { name: "Guardar" })).toBeDisabled();
-    expect(screen.getByRole("alert")).toHaveTextContent("Documento rechazado");
+    expect(screen.getByRole("status")).toHaveTextContent("Consulta «Estado y archivos fiscales»");
+    expect(screen.queryByText("Documento rechazado por el proveedor.")).toBeNull();
   });
 
   it("muestra el origen y usa el mismo PDF aceptado para vista, impresión y descarga si falla el ticket POS", async () => {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Download, Printer } from "lucide-react";
 import {
-  downloadFiscalBlob, environmentLabel, fiscalFileSuffix, fiscalOriginalPdfLabel, fiscalProviderMessage, fiscalStatusLabel, fiscalTypeLabel,
+  downloadFiscalBlob, environmentLabel, fiscalFileSuffix, fiscalOriginalPdfLabel, fiscalTypeLabel,
   readFiscalPdf, readFiscalThermal, type FiscalDocument,
 } from "./api";
 import { FiscalPdfPages } from "./FiscalPdfPages";
@@ -56,16 +56,13 @@ function ScopedReceipt({ document: doc, branchId, onUpdate, confirmedAt }: Props
   return <section aria-label="Vista previa del comprobante" className="fiscal-receipt-preview">
     <div className="fiscal-receipt-heading">
       <strong>{label} {doc.series}-{String(doc.number).padStart(8, "0")}</strong>
-      <span>{environmentLabel(doc.environment)} · Estado fiscal: {fiscalStatusLabel(doc.local_status)}</span>
+      <span>{environmentLabel(doc.environment)}</span>
     </div>
     {(doc.environment === "mock" || doc.environment === "development") && <small>Comprobante de prueba sin validez tributaria.</small>}
-    {doc.faults?.length > 0 && <ul className="local-fiscal-error" role="alert">{doc.faults.map((fault, i) => <li key={i}>{fiscalProviderMessage(fault)}</li>)}</ul>}
-    {doc.notes?.length > 0 && <ul>{doc.notes.map((note, i) => <li key={i}>{fiscalProviderMessage(note, "El comprobante tiene una observación.")}</li>)}</ul>}
     {printer && source && !closed ? <PrintableFile key={`${printer.paperWidth}:${source}`} doc={doc} printer={printer}
       thermal={thermal} originalId={original ? original.id : undefined} confirmedAt={confirmedAt} /> : <>
       {settingsError && !closed ? <p role="alert">{settingsError} Vuelve a abrir el comprobante para reintentar.</p>
-        : <p role="status">{closed ? "El ticket no está disponible para este comprobante."
-          : awaitsFiscalReview(doc) ? "El estado del comprobante se actualiza automáticamente."
+        : <p role="status">{closed || awaitsFiscalReview(doc) ? "El ticket no está disponible. Consulta «Estado y archivos fiscales» en el pedido."
           : waitingForPaper ? "El ticket en el papel configurado aún no está disponible. Puedes guardar el PDF disponible desde «Estado y archivos fiscales» del pedido."
           : "Preparando el ticket…"}</p>}
       <ReceiptButtons disabled />
