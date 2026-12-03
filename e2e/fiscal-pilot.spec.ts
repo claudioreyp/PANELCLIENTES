@@ -253,10 +253,10 @@ test("al emitir una boleta abre el ticket de la impresora de 58 mm sobre el mism
   await expect(buyer).toContainText(/15[.,]00/);
   await expect(buyer).toContainText(/5[.,]00/);
   await page.getByLabel("Número de DNI").press("Enter");
-  await expect(buyer.getByRole("button", { name: "Emitir boleta en producción" })).toBeEnabled();
+  await expect(buyer.getByRole("button", { name: "Emitir boleta", exact: true })).toBeEnabled();
   expect(requests.filter(value => value === "POST /fiscal/previews")).toHaveLength(0);
   expect(requests.filter(value => value === "POST /fiscal/documents")).toHaveLength(0);
-  await buyer.getByRole("button", { name: "Emitir boleta en producción" }).dblclick();
+  await buyer.getByRole("button", { name: "Emitir boleta", exact: true }).dblclick();
   reserve();
   const receipt = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "Imprimir", exact: true }) }).last();
   const print = receipt.getByRole("button", { name: "Imprimir", exact: true });
@@ -312,7 +312,7 @@ test("el cajero prepara el comprador del pedido y emite su factura desde el men�
   await page.getByRole("button", { name: "Guardar datos en este pedido" }).click();
   expect(requests.filter(value => value === "POST /fiscal/documents")).toHaveLength(0);
   await menu.click();
-  await page.getByRole("menuitem", { name: /Emitir factura en producción/i }).click();
+  await page.getByRole("menuitem", { name: "Emitir factura", exact: true }).click();
   const receipt = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "Guardar", exact: true }) }).last();
   await expect(receipt).toContainText("F001-00000001");
   await expect(receipt.getByRole("img", { name: "Página 1 del comprobante" })).toBeVisible();

@@ -52,7 +52,7 @@ export function FiscalEmissionDialog({ commercial = false, delegated = false, or
   const production = settings?.issuer?.environment === "production";
   const paused = production && !settings.production_enabled;
   const directSale = production && !paused && !isNote;
-  const issueLabel = effectiveType === "01" ? "Emitir factura en producción" : "Emitir boleta en producción";
+  const issueLabel = effectiveType === "01" ? "Emitir factura" : "Emitir boleta";
   const canReview = !!settings?.configured && (!commercial || production) && (!paused || (!commercial && settings.production_preview_enabled === true));
   const canConfirm = canReview && !paused && preview?.emission_allowed === true && preview.issues.length === 0;
   const canInvoice = settings?.issuer?.tax_regime !== "NRUS";

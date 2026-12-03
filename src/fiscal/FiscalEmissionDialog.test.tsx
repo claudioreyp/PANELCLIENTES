@@ -264,7 +264,7 @@ describe("Local fiscal emission", () => {
     expect(screen.getByRole("option", {name: "RUC"})).toBeDisabled();
     if (!anonymous) { expect(option).toBeDisabled(); return; }
     fireEvent.change(screen.getByRole("combobox", {name: "Documento"}), {target: {value: "none"}});
-    const send = screen.getByRole("button", {name: "Emitir boleta en producción"});
+    const send = screen.getByRole("button", { name: "Emitir boleta" });
     fireEvent.click(send); fireEvent.click(send);
     await waitFor(() => expect(mocks.api.mock.calls.filter(([path]) => path === "/documents")).toHaveLength(1));
     expect(JSON.parse(mocks.api.mock.calls.find(([path]) => path === "/previews")![1].body).customer).toEqual({});
@@ -282,7 +282,7 @@ describe("Local fiscal emission", () => {
       return normal(path, options);
     });
     view(type, { ...order, total: 30, delivery_fee: 0 });
-    const issue = await screen.findByRole("button", { name: type === "03" ? "Emitir boleta en producción" : "Emitir factura en producción" });
+    const issue = await screen.findByRole("button", { name: type === "03" ? "Emitir boleta" : "Emitir factura" });
     await waitFor(() => expect(issue).toBeEnabled());
     expect(screen.queryByRole("option", { name: "Sin documento" })).toBeNull();
     fireEvent.click(issue);
@@ -311,12 +311,12 @@ describe("Local fiscal emission", () => {
       return normal(path, options);
     });
     view("03", { ...order, total: 30, delivery_fee: 0 });
-    const issue = await screen.findByRole("button", { name: "Emitir boleta en producción" });
+    const issue = await screen.findByRole("button", { name: "Emitir boleta" });
     fireEvent.change(screen.getByLabelText("Número de DNI"), { target: { value: "00000001" } });
     fireEvent.change(screen.getByLabelText("Nombre del cliente (opcional)"), { target: { value: "Cliente" } });
     fireEvent.click(issue);
     expect(await screen.findByRole("alert")).toHaveTextContent("El pedido o el emisor cambió");
-    paused = true; fireEvent.click(screen.getByRole("button", { name: "Emitir boleta en producción" }));
+    paused = true; fireEvent.click(screen.getByRole("button", { name: "Emitir boleta" }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Emisión pausada"));
     expect(mocks.api.mock.calls.filter(([path]) => path === "/documents")).toHaveLength(0);
   });

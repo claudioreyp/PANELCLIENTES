@@ -86,8 +86,8 @@ function PrintActionsSession({ disabled, canPrepareBoleta, canPrepareFactura, fi
         <span className="order-menu-label">Comprobante</span>
         <button type="button" role="menuitem" disabled={disabled} onClick={() => choose("note")}><Check aria-hidden="true" /><span>Nota de venta</span></button>
         {preparedSale && <span className="order-menu-label">{preparedSale.details}</span>}
-        {canPrepareBoleta && <button type="button" role="menuitem" disabled={disabled} onClick={() => choose("boleta")}><span className="order-print-menu-spacer" aria-hidden="true" /><span>{preparedSale?.type === "03" ? "Emitir boleta en producción" : "Boleta"}</span></button>}
-        {canPrepareFactura && <button type="button" role="menuitem" disabled={disabled} onClick={() => choose("factura")}><span className="order-print-menu-spacer" aria-hidden="true" /><span>{preparedSale?.type === "01" ? "Emitir factura en producción" : "Factura"}</span></button>}
+        {canPrepareBoleta && <button type="button" role="menuitem" disabled={disabled} onClick={() => choose("boleta")}><span className="order-print-menu-spacer" aria-hidden="true" /><span>{preparedSale?.type === "03" ? "Emitir boleta" : "Boleta"}</span></button>}
+        {canPrepareFactura && <button type="button" role="menuitem" disabled={disabled} onClick={() => choose("factura")}><span className="order-print-menu-spacer" aria-hidden="true" /><span>{preparedSale?.type === "01" ? "Emitir factura" : "Factura"}</span></button>}
         {preparedSale && <button type="button" role="menuitem" onClick={() => { setOpen(false); preparedSale.edit(); }}><span className="order-print-menu-spacer" aria-hidden="true" />Editar datos del comprobante</button>}
         <button type="button" role="menuitem" disabled={disabled} onClick={() => choose("preview")}><Eye aria-hidden="true" /><span>Ver nota de venta</span></button>
         {fiscalHint && <span className="order-menu-label" role="status">{fiscalHint}</span>}
