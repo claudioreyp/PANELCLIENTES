@@ -14,7 +14,7 @@ vi.mock("../lib/auth", () => ({ useAuth: () => ({ user: { id: "member" } }) }));
 vi.mock("../lib/tenant", () => ({ useTenant: () => ({ context: { role: state.role, fiscal_pilot_enabled: state.pilot,
   fiscal_pilot_branch_id: state.pilotBranch, fiscal_commercial_enabled: state.commercial, fiscal_branch_id: 7, branches: [{ id: 6 }, { id: 7 }], branch_ids: [6,7],
   fiscal_sales_enabled: state.sales, fiscal_management_enabled: state.management, business: { id: state.business } }, branch: { id: state.branch } }) }));
-vi.mock("./api", async original => ({ ...await original<typeof import("./api")>(), fiscalApi: state.api, readFiscalPdf: state.pdf, downloadFiscalBlob: state.save }));
+vi.mock("./api", async original => ({ ...await original<typeof import("./api")>(), fiscalApi: state.api, readFiscalPdf: state.pdf, readFiscalThermal: state.pdf, downloadFiscalBlob: state.save }));
 const order = { id: 123, business_id: 6, branch_id: 6 } as OrderDetail;
 const doc = { id: "documento", document_type: "01", local_status: "accepted", series: "F001", number: 1,
   environment: "production", total: "35.00", order_id: 123, snapshot: {}, artifacts: [{ id: "pdf80", kind: "pdf", format: "ticket80mm", media_type: "application/pdf" }], faults: [], notes: [] };
@@ -72,6 +72,34 @@ describe("Impresión y emisión por sucursal", () => {
     await waitFor(() => expect(signals).toHaveLength(3));
     expect(peak).toBe(1);
     rendered.unmount(); expect(signals.every(signal => signal.aborted)).toBe(true);
+    expect(state.api.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
+  });
+  it("conserva el estado pendiente y el aviso SOAP aunque el ticket comercial ya esté disponible", async () => {
+    state.commercial = true;
+    const normal = state.api.getMockImplementation()!;
+    const message = "No tiene el perfil para enviar comprobantes electronicos - Detalle: Rejected by policy.";
+    const pending = { ...doc, local_status: "pending", provider_status: "PENDIENTE", pos_thermal_available: true,
+      faults: [{ faultcode: { _text: "soap-env:Client.0111" }, faultstring: { _text: message } }] };
+    state.api.mockImplementation((path, options) => path === "/documents?order_id=123" ? Promise.resolve({ items: [pending] })
+      : path === "/documents/documento" ? Promise.resolve(pending) : normal(path, options));
+    view();
+    const row = await screen.findByRole("button", { name: /Factura F001-00000001/ });
+    expect(row).toHaveTextContent("Pendiente de respuesta");
+    expect(row).toHaveTextContent("Listo para imprimir");
+    fireEvent.click(row);
+    const preview = within(await screen.findByRole("region", { name: "Vista previa del comprobante" }));
+    expect(preview.getByText(/Estado fiscal: Pendiente de respuesta/)).toBeVisible();
+    expect(preview.getByRole("alert")).toHaveTextContent(`soap-env:Client.0111 · ${message}`);
+    expect(await preview.findByText("Listo para imprimir")).toBeVisible();
+    expect(preview.getAllByRole("button").map(item => item.textContent)).toEqual(["Imprimir", "Guardar"]);
+    expect(preview.getByRole("button", { name: "Imprimir" })).toBeEnabled();
+    fireEvent.click(preview.getByRole("button", { name: "Guardar" }));
+    await waitFor(() => expect(state.save).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Estado y archivos fiscales" }));
+    const details = within(await screen.findByRole("region", { name: "Estado del comprobante" }));
+    expect(details.getByText("Pendiente de respuesta")).toBeVisible();
+    expect(details.getByRole("alert")).toHaveTextContent(`soap-env:Client.0111 · ${message}`);
     expect(state.api.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
   });
   it("mantiene el seguimiento al cerrar el diálogo y abre el comprobante listo sin recargar el pedido", async () => {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Download, Printer } from "lucide-react";
 import {
-  downloadFiscalBlob, environmentLabel, fiscalFileSuffix, fiscalStatusLabel, fiscalTypeLabel,
+  downloadFiscalBlob, environmentLabel, fiscalFileSuffix, fiscalProviderMessage, fiscalStatusLabel, fiscalTypeLabel,
   readFiscalPdf, readFiscalThermal, type FiscalDocument,
 } from "./api";
 import { FiscalPdfPages } from "./FiscalPdfPages";
@@ -56,11 +56,11 @@ function ScopedReceipt({ document: doc, branchId, onUpdate, confirmedAt }: Props
   return <section aria-label="Vista previa del comprobante" className="fiscal-receipt-preview">
     <div className="fiscal-receipt-heading">
       <strong>{label} {doc.series}-{String(doc.number).padStart(8, "0")}</strong>
-      <span>{environmentLabel(doc.environment)} · {fiscalStatusLabel(doc.local_status)}</span>
+      <span>{environmentLabel(doc.environment)} · Estado fiscal: {fiscalStatusLabel(doc.local_status)}</span>
     </div>
     {(doc.environment === "mock" || doc.environment === "development") && <small>Comprobante de prueba sin validez tributaria.</small>}
-    {doc.faults?.length > 0 && <ul role="alert">{doc.faults.map((fault, i) => <li key={i}>{messageOf(fault, "Revisa el estado del comprobante.")}</li>)}</ul>}
-    {doc.notes?.length > 0 && <ul>{doc.notes.map((note, i) => <li key={i}>{messageOf(note, "El comprobante tiene una observación.")}</li>)}</ul>}
+    {doc.faults?.length > 0 && <ul className="local-fiscal-error" role="alert">{doc.faults.map((fault, i) => <li key={i}>{fiscalProviderMessage(fault)}</li>)}</ul>}
+    {doc.notes?.length > 0 && <ul>{doc.notes.map((note, i) => <li key={i}>{fiscalProviderMessage(note, "El comprobante tiene una observación.")}</li>)}</ul>}
     {printer && source && !closed ? <PrintableFile key={`${printer.paperWidth}:${source}`} doc={doc} printer={printer}
       thermal={thermal} originalId={original ? original.id : undefined} confirmedAt={confirmedAt} /> : <>
       {settingsError && !closed ? <p role="alert">{settingsError} Vuelve a abrir el comprobante para reintentar.</p>
@@ -161,7 +161,7 @@ function PrintableFile({ doc, printer, thermal, originalId, confirmedAt }: {
     {file ? <div className="local-pdf-view" data-format={`ticket${width}mm`}><FiscalPdfPages blob={file} continuous /></div>
       : !error && <p role="status">Preparando el ticket…</p>}
     {printNotice && <p role="status">{printNotice}</p>}
-    {readySeconds !== null && <small>Listo para imprimir · {readySeconds.toLocaleString("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s</small>}
+    {file && <small>Listo para imprimir{readySeconds !== null && ` · ${readySeconds.toLocaleString("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`}</small>}
     {error && <p role="alert">{error}</p>}
     <ReceiptButtons disabled={busy || (!file && !error)} onPrint={() => void perform("print")} onSave={() => void perform("save")} />
   </>;

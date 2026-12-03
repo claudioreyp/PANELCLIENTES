@@ -6,7 +6,7 @@ import { Modal } from "../components/ui";
 import type { OrderDetail } from "../types";
 import { useIdentityLookup } from "./identityLookup";
 import { allFilesReady, awaitsFiscalReview, canPrintDocument, useFiscalDocumentUpdates } from "./useFiscalDocumentUpdates";
-import { downloadFiscalArtifact, downloadFiscalPdf, environmentLabel, fiscalApi, fiscalMoney, fiscalStatusLabel, fiscalTerminal, fiscalTypeLabel, type FiscalDocument, type FiscalPreview, type FiscalRequest, type FiscalSettings, type FiscalType } from "./api";
+import { downloadFiscalArtifact, downloadFiscalPdf, environmentLabel, fiscalApi, fiscalMoney, fiscalProviderMessage, fiscalStatusLabel, fiscalTerminal, fiscalTypeLabel, type FiscalDocument, type FiscalPreview, type FiscalRequest, type FiscalSettings, type FiscalType } from "./api";
 
 type Intent = { key: string; request: FiscalRequest & { preview_hash: string }; documentId?: string };
 type CustomerIdentification = "DNI" | "RUC" | "none";
@@ -322,8 +322,8 @@ export function FiscalEmissionDialog({ commercial = false, delegated = false, or
         ? "Listo para imprimir" : "Preparando el archivo para imprimir…"}</p>}
       {readyToPrint && printWaitMs !== null && <p className="receipt-field-hint">Desde la confirmación hasta «Listo para imprimir» · {(printWaitMs / 1000).toFixed(1).replace(".", ",")} s</p>}
       {awaitsFiscalReview(document) && <p>Conserva este número. El estado se actualizará aquí cuando se confirme el resultado.</p>}
-      {document.faults.length > 0 && <ul className="local-fiscal-error">{document.faults.map((fault, index) => <li key={index}>{describe(fault)}</li>)}</ul>}
-      {document.notes.length > 0 && <ul>{document.notes.map((note, index) => <li key={index}>{describe(note)}</li>)}</ul>}
+      {document.faults.length > 0 && <ul className="local-fiscal-error" role="alert">{document.faults.map((fault, index) => <li key={index}>{fiscalProviderMessage(fault)}</li>)}</ul>}
+      {document.notes.length > 0 && <ul>{document.notes.map((note, index) => <li key={index}>{fiscalProviderMessage(note, "El comprobante tiene una observación.")}</li>)}</ul>}
       {isNote && readyToPrint && <FiscalPdfActions document={document} preloadTicket={submittedHere} disabled={busy} onDownload={id => void pdf(id)} />}
       <div className="local-fiscal-result-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={() => void refresh()}><RefreshCw aria-hidden="true" />Comprobar estado</button></div>
       {["accepted", "rejected", "exception"].includes(document.local_status) && <div className="local-fiscal-result-actions">{document.artifacts.filter(artifact => artifact.kind !== "pdf" || (detailsOnly && document.local_status === "accepted")).map(artifact => <button key={artifact.id} type="button" className="button button-secondary" disabled={busy} onClick={() => void pdf(artifact.id)}><Download aria-hidden="true" />Descargar {artifact.kind.toUpperCase()}{artifact.kind === "pdf" && ` ${artifact.format}`}</button>)}</div>}

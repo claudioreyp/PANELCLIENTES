@@ -6,7 +6,7 @@ export function SunatAccessCard({ ruc }: { ruc?: string | null }) {
   return <SettingsCard title="Tu acceso a SUNAT" className="sunat-access">
     <p>En APISUNAT, selecciona {ruc ? <>la empresa con RUC <strong>{ruc}</strong></> : "la empresa con el RUC de tu restaurante"}. En <strong>Configuración SUNAT</strong>, abre <strong>Usuario Secundario</strong>.</p>
     <dl>
-      <div><dt>Usuario SOL</dt><dd>Usa el usuario secundario que creaste para la facturación del negocio.</dd></div>
+      <div><dt>Usuario SOL</dt><dd>En SOL, abre <strong>Asignar programas</strong> para el usuario secundario del negocio. Marca las dos opciones llamadas «Servicio de Envío de Documentos Electrónicos por Servicio Web» y guarda los cambios.</dd></div>
       <div><dt>Clave SOL</dt><dd>Escribe la clave de ese usuario directamente en APISUNAT, respetando las mayúsculas y minúsculas.</dd></div>
     </dl>
     <div className="sunat-access-links">

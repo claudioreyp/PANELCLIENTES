@@ -85,6 +85,20 @@ export async function downloadFiscalArtifact(document: FiscalDocument, artifactI
 export const environmentLabel = (value: string) => value === "mock" ? "Práctica" : value === "development" ? "Desarrollo APISUNAT" : value === "production" ? "Producción" : "Ambiente sin verificar";
 export const fiscalStatusLabel = (value: string) => ({ draft: "Borrador", queued: "En proceso", sending: "En proceso", submitting: "En proceso", processing: "En proceso", pending: "Pendiente de respuesta", accepted: "Aceptado", rejected: "Rechazado", exception: "Excepción", unknown: "Resultado por confirmar", manual_review: "Requiere revisión", reconciliation_required: "Resultado por confirmar", failed: "No emitido" }[value] || "Resultado por confirmar");
 export const fiscalTerminal = (value: string) => ["accepted", "rejected", "exception", "failed"].includes(value);
+
+function providerText(value: unknown): string {
+  const text = value && typeof value === "object" && "_text" in value ? value._text : value;
+  return typeof text === "string" || typeof text === "number" ? String(text).trim() : "";
+}
+
+export function fiscalProviderMessage(value: unknown, fallback = "Revisa el estado del comprobante."): string {
+  if (!value || typeof value !== "object") return providerText(value) || fallback;
+  const detail = value as Record<string, unknown>;
+  const code = providerText(detail.faultcode) || providerText(detail.code);
+  const message = providerText(detail.faultstring) || providerText(detail.message) || providerText(detail._text);
+  return [code, message].filter(Boolean).join(" · ") || fallback;
+}
+
 export const fiscalMoney = (value: string | number) => new Intl.NumberFormat("es-PE", { style: "currency", currency: "PEN" }).format(Number(value));
 
 export const fiscalFileSuffix = (environment: string) => environment === "development" ? "-DESARROLLO" : environment === "mock" ? "-PRACTICA" : "";
