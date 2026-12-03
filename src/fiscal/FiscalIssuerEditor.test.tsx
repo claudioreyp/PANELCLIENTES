@@ -1,21 +1,22 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FiscalIssuerEditor } from "./FiscalIssuerEditor";
 import type { FiscalIssuer } from "./api";
 
 const api = vi.hoisted(() => vi.fn());
 vi.mock("./api", async original => ({ ...await original<typeof import("./api")>(), fiscalApi: api }));
-vi.mock("./identityLookup", () => ({ useIdentityLookup: (_usage: string, _type: string, ruc: string) => ({
-  name: ruc.length === 11 ? "Empresa de muestra" : null, loading: false, message: "",
-}) }));
-beforeEach(() => { api.mockReset().mockResolvedValue({}); });
+const identityResult = (name: string) => ({ status: "found", source: "sunat_padron", source_date: null, name });
+beforeEach(() => {
+  api.mockReset().mockImplementation(async (path: string) =>
+    path === "/identity-lookup" ? identityResult("Empresa de muestra") : {});
+});
 afterEach(cleanup);
 
 it.each(["NRUS", "RMT"])("registra una ficha %s con la razón social consultada y mantiene las series en Vinculación", async regime => {
   const saved = vi.fn();
   render(<FiscalIssuerEditor issuer={null} onSaved={saved} onCancel={() => {}} />);
   fireEvent.change(screen.getByLabelText("RUC del emisor"), {target: {value: "20999999991"}});
-  expect(screen.getByLabelText("Razón social del emisor")).toHaveValue("Empresa de muestra");
+  await waitFor(() => expect(screen.getByLabelText("Razón social del emisor")).toHaveValue("Empresa de muestra"));
   fireEvent.change(screen.getByLabelText("Dirección fiscal"), {target: {value: "Calle de muestra 100"}});
   fireEvent.click(screen.getByText("Escribir el código a mano"));
   fireEvent.change(screen.getByLabelText("Código de ubigeo"), {target: {value: "150101"}});
@@ -24,12 +25,40 @@ it.each(["NRUS", "RMT"])("registra una ficha %s con la razón social consultada 
   fireEvent.click(screen.getByRole("checkbox", {name: /Confirmo/}));
   fireEvent.click(screen.getByRole("button", {name: "Guardar ficha fiscal"}));
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
-  expect(api.mock.calls).toHaveLength(1);
-  expect(api.mock.calls[0][0]).toBe("/settings");
-  const body = JSON.parse(api.mock.calls[0][1].body);
+  expect(api.mock.calls.map(([path]) => path)).toEqual(["/identity-lookup", "/settings"]);
+  expect(JSON.parse(api.mock.calls[0][1].body)).toEqual({usage: "issuer", document_type: "RUC", document_number: "20999999991"});
+  const body = JSON.parse(api.mock.calls[1][1].body);
   expect(body).toMatchObject({ruc: "20999999991", expected_version: 0, tax_regime: regime, verification_confirmed: true,
     environment: "production", series: [], legal_name: "Empresa de muestra", ubigeo: "150101"});
   expect(body.tax_profiles).toEqual(regime === "NRUS" ? {} : {delivery: {affectation: "10", tax_rate: "18.00"}});
+});
+
+it("permite borrar la razón social sugerida y escribirla a mano", async () => {
+  render(<FiscalIssuerEditor issuer={null} onSaved={vi.fn()} onCancel={() => {}} />);
+  fireEvent.change(screen.getByLabelText("RUC del emisor"), {target: {value: "20999999991"}});
+  const name = screen.getByLabelText("Razón social del emisor");
+  await waitFor(() => expect(name).toHaveValue("Empresa de muestra"));
+  fireEvent.change(name, {target: {value: ""}});
+  expect(name).toHaveValue("");
+  fireEvent.change(name, {target: {value: "Nombre corregido"}});
+  expect(name).toHaveValue("Nombre corregido");
+});
+
+it("conserva el nombre escrito aunque llegue la consulta del RUC anterior o del actual", async () => {
+  const replies: ((name: string) => void)[] = [];
+  api.mockImplementation(() => new Promise(resolve => replies.push(name => resolve(identityResult(name)))));
+  render(<FiscalIssuerEditor issuer={null} onSaved={vi.fn()} onCancel={() => {}} />);
+  const ruc = screen.getByLabelText("RUC del emisor");
+  const name = screen.getByLabelText("Razón social del emisor");
+  fireEvent.change(ruc, {target: {value: "20999999991"}});
+  await waitFor(() => expect(replies).toHaveLength(1));
+  fireEvent.change(ruc, {target: {value: "20100070970"}});
+  await waitFor(() => expect(replies).toHaveLength(2));
+  await act(async () => replies[0]("Anterior"));
+  expect(name).toHaveValue("");
+  fireEvent.change(name, {target: {value: "Nombre escrito"}});
+  await act(async () => replies[1]("Segundo resultado"));
+  expect(name).toHaveValue("Nombre escrito");
 });
 
 it("conserva el perfil tributario del producto y la versión al editar una ficha existente", async () => {

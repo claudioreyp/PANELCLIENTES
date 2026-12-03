@@ -23,7 +23,7 @@ function profileDraft(issuer: FiscalIssuer | null) {
   const delivery = issuer?.tax_profiles?.delivery;
   const sameDelivery = product && delivery && product.affectation === delivery.affectation && Number(product.tax_rate) === Number(delivery.tax_rate);
   return {
-    ruc: issuer?.ruc ?? "", legalName: issuer?.legal_name ?? "", address: issuer?.address ?? "", ubigeo: issuer?.ubigeo ?? "",
+    ruc: issuer?.ruc ?? "", legalName: issuer?.legal_name ?? null, address: issuer?.address ?? "", ubigeo: issuer?.ubigeo ?? "",
     regime: (issuer?.tax_regime ?? "") as RegimeChoice, source: issuer?.verification_note ?? "",
     product: product ? taxKey(product) ?? "saved" : "standard",
     delivery: sameDelivery || !issuer ? "same" : delivery ? "saved" : "pending",
@@ -45,7 +45,7 @@ export function FiscalIssuerEditor({ issuer, onCancel, onSaved }: {
   useEffect(() => () => { mutation.current?.abort(); }, [enabled]);
   const dirty = JSON.stringify(draft) !== JSON.stringify(profileDraft(issuer)) || confirmed;
   const identity = useIdentityLookup("issuer", "RUC", draft.ruc, enabled && lookup);
-  const legalName = draft.legalName || identity.name || "";
+  const legalName = draft.legalName ?? identity.name ?? "";
   const nrus = draft.regime === "NRUS";
   const requiresReduced = !nrus && draft.product === "reduced";
   const allowed = !!draft.regime && confirmed && (!requiresReduced || reduced) && !!legalName.trim() && draft.source.trim().length >= 5;
@@ -89,7 +89,7 @@ export function FiscalIssuerEditor({ issuer, onCancel, onSaved }: {
         <legend className="sr-only">Datos del emisor</legend>
         <div className="local-fiscal-fields">
           <label>RUC del emisor<input required inputMode="numeric" maxLength={11} pattern="[0-9]{11}" value={draft.ruc}
-            onChange={e => { setLookup(true); setConfirmed(false); setDraft({ ...draft, ruc: e.target.value, legalName: "" }); }} /></label>
+            onChange={e => { setLookup(true); setConfirmed(false); setDraft({ ...draft, ruc: e.target.value, legalName: null }); }} /></label>
           <label>Razón social del emisor<input required maxLength={180} value={legalName} onChange={e => field("legalName", e.target.value)} /></label>
           {identity.message && <p className="local-fiscal-full fiscal-hint" role="status">{identity.message}</p>}
           <label className="local-fiscal-full">Dirección fiscal<input required maxLength={300} value={draft.address} onChange={e => field("address", e.target.value)} /></label>
