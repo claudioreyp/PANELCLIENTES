@@ -203,22 +203,22 @@ for (const mode of ["manual-approval", "signed"] as const) {
   });
 }
 
-test("opens the WhatsApp agent settings in the same tab instead of the public menu", async ({ page, context }) => {
+test("opens the WhatsApp agent workspace in the same tab", async ({ page, context }) => {
   const { writes, requests } = await prepare(page);
   await page.goto("/pedidos");
   await expect(page.getByRole("heading", { name: "Pedidos", exact: true })).toBeVisible();
   const opener = page.getByRole("button", { name: "Abrir menú" });
   if (await opener.isVisible()) await opener.click();
-  const agentLink = page.getByRole("link", { name: "Agente de Whatsapp", exact: true });
-  await expect(agentLink).toHaveAttribute("href", "/configuracion/agente");
+  const agentLink = page.getByRole("link", { name: "Agente de WhatsApp", exact: true });
+  await expect(agentLink).toHaveAttribute("href", "/agente-whatsapp");
   await expect(page.getByRole("link", { name: "Menú digital", exact: true })).toHaveCount(0);
   await agentLink.click();
-  await expect(page).toHaveURL(/\/configuracion\/agente$/);
+  await expect(page).toHaveURL(/\/agente-whatsapp$/);
   await expect(page.getByRole("heading", { name: "Perfil del agente", exact: true })).toBeVisible();
   expect(context.pages()).toHaveLength(1);
   expect(writes).toHaveLength(0);
   expect(requests.some(({ path }) => path === "/settings/branches/1/agent")).toBe(true);
-  await page.getByRole("button", { name: "Cerrar configuración", exact: true }).click();
+  await page.goBack();
   await expect(page).toHaveURL(/\/pedidos$/);
 });
 

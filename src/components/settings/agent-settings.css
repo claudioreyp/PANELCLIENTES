@@ -18,3 +18,5 @@
 .agent-pdf-file strong, .agent-pdf-selection strong { overflow-wrap: anywhere; font-weight: 550; }
 .agent-pdf-selection > p { display: grid; gap: 4px; }
 .agent-pdf-download-error { flex-basis: 100%; margin: 0; color: var(--pos-danger, #bd4a43); }
+.agent-workspace { max-width: 850px; margin-inline: auto; }
+.agent-connection-qr { display: block; width: min(100%, 300px); aspect-ratio: 1; object-fit: contain; margin-block: 12px; }

@@ -49,11 +49,11 @@ describe("accessible operational shell", () => {
     expect(signOut).toHaveBeenCalledTimes(2);
   });
 
-  it.each(["superadmin", "owner", "manager", "administrator"])("links %s to the existing agent route in the same tab", (role) => {
+  it.each(["superadmin", "owner", "manager", "administrator"])("links %s to the agent workspace in the same tab", (role) => {
     assigned.roles = [role]; media.matches = false;
     renderShell();
-    const agent = screen.getByRole("link", { name: "Agente de Whatsapp" });
-    expect(agent).toHaveAttribute("href", "/configuracion/agente");
+    const agent = screen.getByRole("link", { name: "Agente de WhatsApp" });
+    expect(agent).toHaveAttribute("href", "/agente-whatsapp");
     expect(agent).not.toHaveAttribute("target");
     expect(screen.queryByRole("link", { name: "Menú digital" })).not.toBeInTheDocument();
   });
@@ -61,28 +61,28 @@ describe("accessible operational shell", () => {
   it.each(["cashier", "kitchen", "menu_manager", "members_manager"])("does not advertise agent settings to %s", (role) => {
     assigned.roles = [role]; media.matches = false;
     renderShell();
-    expect(screen.queryByRole("link", { name: "Agente de Whatsapp" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Agente de WhatsApp" })).not.toBeInTheDocument();
   });
 
   it("accepts a legacy role and treats an explicit empty assignment as authoritative", () => {
     media.matches = false; assigned.roles = undefined; assigned.role = "manager";
     const view = renderShell();
-    expect(screen.getByRole("link", { name: "Agente de Whatsapp" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Agente de WhatsApp" })).toBeVisible();
     view.unmount(); assigned.roles = [];
     renderShell();
-    expect(screen.queryByRole("link", { name: "Agente de Whatsapp" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Agente de WhatsApp" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Pedidos" })).toBeNull();
   });
 
-  it("closes the mobile menu and retains the full originating URL for agent settings", async () => {
+  it("closes the mobile menu and opens the standalone agent workspace", async () => {
     function LocationProbe() {
       const location = useLocation();
-      return <output>{location.pathname}:{location.state?.settingsFrom}</output>;
+      return <output>{location.pathname}</output>;
     }
     render(<MemoryRouter initialEntries={["/pedidos?view=mesas#cuenta"]}><Shell><LocationProbe /></Shell></MemoryRouter>);
     fireEvent.click(screen.getByRole("button", { name: "Abrir menú" }));
-    fireEvent.click(screen.getByRole("link", { name: "Agente de Whatsapp" }));
-    expect(await screen.findByText("/configuracion/agente:/pedidos?view=mesas#cuenta")).toBeVisible();
+    fireEvent.click(screen.getByRole("link", { name: "Agente de WhatsApp" }));
+    expect(await screen.findByText("/agente-whatsapp")).toBeVisible();
     expect(screen.queryByRole("dialog", { name: "Menú principal" })).not.toBeInTheDocument();
   });
 

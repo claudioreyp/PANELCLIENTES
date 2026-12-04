@@ -28,7 +28,7 @@ import "../pages/download-app.css";
 
 const MOBILE_NAV_QUERY = "(max-width: 900px)";
 
-export function Shell({ children }: { children: ReactNode }) {
+export function Shell({ children, canChangeAccount }: { children: ReactNode; canChangeAccount?: () => boolean }) {
   const installation = useAppInstallation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_NAV_QUERY).matches);
@@ -51,6 +51,7 @@ export function Shell({ children }: { children: ReactNode }) {
     { to: "/catalogo", label: "Menú", icon: BookOpenText, visible: routes.menu },
     { to: "/caja", label: "Caja", icon: Banknote, visible: routes.cash },
     { to: "/disponibilidad", label: "Disponibilidad", icon: Archive, visible: routes.availability },
+    { to: "/agente-whatsapp", label: "Agente de WhatsApp", icon: MessageSquareText, visible: access.admin },
   ];
 
   useEffect(() => {
@@ -79,6 +80,7 @@ export function Shell({ children }: { children: ReactNode }) {
   }, [sidebarRef]);
 
   async function exitSession() {
+    if (canChangeAccount && !canChangeAccount()) return;
     setSigningOut(true);
     setSignOutError("");
     try {
@@ -100,7 +102,9 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
         <label className="sidebar-branch-picker">
           <span>Sucursal</span>
-          <div><PackageOpen /><select value={branch?.id || ""} onChange={(event) => selectBranch(Number(event.target.value))}>
+          <div><PackageOpen /><select value={branch?.id || ""} onChange={(event) => {
+            if (!canChangeAccount || canChangeAccount()) selectBranch(Number(event.target.value));
+          }}>
             {context?.branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></div>
         </label>
@@ -110,7 +114,6 @@ export function Shell({ children }: { children: ReactNode }) {
               <Icon /><span>{label}</span>
             </NavLink>
           ))}
-          {access.admin && <NavLink to="/configuracion/agente" state={{ settingsFrom: `${location.pathname}${location.search}${location.hash}` }} onClick={() => setMenuOpen(false)}><MessageSquareText /><span>Agente de Whatsapp</span></NavLink>}
         </nav>
         <div className="sidebar-footer">
           {routes.settings && <NavLink className="settings-launch-button" to={routes.settings} state={{ settingsFrom: `${location.pathname}${location.search}${location.hash}` }} onClick={() => setMenuOpen(false)}><Settings /><span>Configuración</span></NavLink>}

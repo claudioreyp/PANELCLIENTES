@@ -51,6 +51,9 @@ afterEach(cleanup);
 it.each([
   { roles: ["kitchen"], from: "/caja", path: "/pedidos", content: "Pedidos habilitados" },
   { roles: ["waiter"], from: "/catalogo", path: "/pedidos", content: "Pedidos habilitados" },
+  { roles: ["cashier"], from: "/agente-whatsapp", path: "/pedidos", content: "Pedidos habilitados" },
+  { roles: ["waiter"], from: "/agente-whatsapp", path: "/pedidos", content: "Pedidos habilitados" },
+  { roles: ["dispatcher"], from: "/agente-whatsapp", path: "/delivery", content: "Repartos habilitados" },
   { roles: ["waiter"], from: "/configuracion/cajas", path: "/pedidos", content: "Pedidos habilitados" },
   { roles: ["dispatcher"], from: "/configuracion/cajas", path: "/delivery", content: "Repartos habilitados" },
   { roles: ["cashier"], from: "/configuracion/cajas", path: "/pedidos", content: "Pedidos habilitados" },

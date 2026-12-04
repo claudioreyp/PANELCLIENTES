@@ -6,7 +6,8 @@ import { getDeviceSession, type DeviceSession } from "./lib/device-access";
 import { TenantProvider, useTenant } from "./lib/tenant";
 import { LoginPage } from "./pages/Login";
 import { loadCatalogRoute, loadDashboardRoute, loadOperationsRoute, loadOrdersRoute } from "./lib/route-chunks";
-import { posRoutes } from "./lib/staff-access";
+import { posRoutes, staffAccess } from "./lib/staff-access";
+import type { DirtyRegistration } from "./components/settings/SettingsState";
 import { lazy, Suspense, useEffect, useState } from "react";
 
 const PublicReservationPage = lazy(() => import("./pages/Public").then((module) => ({ default: module.PublicReservationPage })));
@@ -23,6 +24,7 @@ const DeliveryPage = lazy(() => loadOperationsRoute().then((module) => ({ defaul
 const CashPage = lazy(() => loadOperationsRoute().then((module) => ({ default: module.CashPage })));
 const InventoryPage = lazy(() => loadOperationsRoute().then((module) => ({ default: module.InventoryPage })));
 const SettingsWorkspace = lazy(() => import("./components/SettingsWorkspace").then((module) => ({ default: module.SettingsWorkspace })));
+const WhatsAppAgentPage = lazy(() => import("./pages/WhatsAppAgentPage"));
 
 function GuestAccess({ pin = false }: { pin?: boolean }) {
   const { search, state } = useLocation();
@@ -65,6 +67,7 @@ function ProtectedApp() {
   const { context, loading, error, refresh } = useTenant();
   const { signOut } = useAuth();
   const [logoutFailed, setLogoutFailed] = useState(false);
+  const [agentDraft, setAgentDraft] = useState<DirtyRegistration>({ dirty: false, saving: false, save: null });
   if (loading) return <LoadingState label="Preparando la operación del restaurante..." />;
   if (error) return (
     <main className="standalone-state">
@@ -84,7 +87,9 @@ function ProtectedApp() {
     ? (location.state?.settingsClosed ? settingsHome : <Navigate to={routes.settings} replace />)
     : routes.home ? fallback : <h1>Aún no tienes permisos</h1>;
   return (
-    <Shell>
+    <Shell canChangeAccount={location.pathname.replace(/\/$/, "") === "/agente-whatsapp"
+      ? () => !agentDraft.saving && (!agentDraft.dirty || window.confirm("¿Descartar los cambios sin guardar del agente?"))
+      : undefined}>
       <Suspense fallback={<LoadingState label="Abriendo el módulo..." />}>
         <Routes>
           <Route path="/" element={home} />
@@ -92,6 +97,8 @@ function ProtectedApp() {
           <Route path="/pedidos" element={routes.orders ? <OrdersPage /> : fallback} />
           <Route path="/delivery" element={routes.delivery ? <DeliveryPage /> : fallback} />
           <Route path="/catalogo" element={routes.menu ? <CatalogPage /> : fallback} />
+          <Route path="/agente-whatsapp" element={staffAccess(context).admin
+            ? <WhatsAppAgentPage registration={agentDraft} onRegistration={setAgentDraft} /> : fallback} />
           <Route path="/disponibilidad" element={routes.availability ? <InventoryPage /> : fallback} />
           <Route path="/inventario" element={<Navigate to="/disponibilidad" replace />} />
           <Route path="/caja" element={routes.cash ? <CashPage /> : fallback} />
