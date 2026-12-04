@@ -27,8 +27,6 @@
 .order-list-workspace .orders-desktop-table td:nth-child(2) { display: table-cell; }
 .order-list-workspace .orders-desktop-table td:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .order-list-workspace .order-channel { padding: 2px 9px; border: 1px solid #e1e2e1; background: #fff; color: #343934; font-size: .75rem; font-weight: 500; }
-.order-list-workspace .channel-counter { background: #e7f2ec; border-color: #b6d5c2; }
-.order-list-workspace .channel-dine_in { background: #f1ebfa; border-color: #d1bfe3; }
 .order-list-workspace .channel-takeaway { background: #fffbec; border-color: #edce71; }
 .order-list-workspace .channel-delivery { background: #f5faff; border-color: #c4d6df; }
 .order-payment-badge { width: fit-content; padding: 2px 9px; display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; color: #606460; background: #eee; font-size: .75rem; font-weight: 600; }

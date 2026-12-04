@@ -709,7 +709,7 @@ test("shows a responsive order workspace and normalizes the new detail wrapper",
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 });
 
-test("order types have distinct colored badges in the order list", async ({ page }) => {
+test("order types use the reference palette in the order list", async ({ page }) => {
   const { orders } = await mockOrdersApi(page);
   const example = orders[0];
   const channels = ["counter", "dine_in", "delivery", "takeaway"];
@@ -720,10 +720,16 @@ test("order types have distinct colored badges in the order list", async ({ page
   await page.goto("/pedidos");
   const badges = page.getByRole("region", { name: "Lista de pedidos" }).locator(".order-channel:visible");
   await expect(badges).toHaveText(["En el local", "Mesa", "Domicilio", "Para llevar"]);
-  const backgrounds = await badges.evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).backgroundColor));
-  expect(backgrounds).not.toContain("rgb(255, 255, 255)");
-  expect(backgrounds).not.toContain("rgba(0, 0, 0, 0)");
-  expect(new Set(backgrounds).size).toBe(channels.length);
+  const colors = await badges.evaluateAll((nodes) => nodes.map((node) => {
+    const style = getComputedStyle(node);
+    return [style.backgroundColor, style.borderTopColor];
+  }));
+  const neutral = ["rgb(255, 255, 255)", "rgb(225, 226, 225)"];
+  expect(colors).toEqual([
+    neutral, neutral,
+    ["rgb(245, 250, 255)", "rgb(196, 214, 223)"],
+    ["rgb(255, 251, 236)", "rgb(237, 206, 113)"],
+  ]);
 });
 
 test("reference orders panel retains search, Lima dates, payment badges and keyboard detail", async ({ page }, testInfo) => {
