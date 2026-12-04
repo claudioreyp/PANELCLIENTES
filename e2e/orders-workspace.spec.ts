@@ -709,6 +709,23 @@ test("shows a responsive order workspace and normalizes the new detail wrapper",
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 });
 
+test("order types have distinct colored badges in the order list", async ({ page }) => {
+  const { orders } = await mockOrdersApi(page);
+  const example = orders[0];
+  const channels = ["counter", "dine_in", "delivery", "takeaway"];
+  orders.splice(0, 1, ...channels.map((channel, index) => ({
+    ...example, channel, id: index + 1, folio: index + 1, number: String(index + 1),
+  })));
+
+  await page.goto("/pedidos");
+  const badges = page.getByRole("region", { name: "Lista de pedidos" }).locator(".order-channel:visible");
+  await expect(badges).toHaveText(["En el local", "Mesa", "Domicilio", "Para llevar"]);
+  const backgrounds = await badges.evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).backgroundColor));
+  expect(backgrounds).not.toContain("rgb(255, 255, 255)");
+  expect(backgrounds).not.toContain("rgba(0, 0, 0, 0)");
+  expect(new Set(backgrounds).size).toBe(channels.length);
+});
+
 test("reference orders panel retains search, Lima dates, payment badges and keyboard detail", async ({ page }, testInfo) => {
   const mock = await mockOrdersApi(page, { editable: true });
   Object.assign(mock.orders[0], { customer_name: "Pepe", created_at: "2026-09-08T20:00:00", total: 66 });
