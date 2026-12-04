@@ -28,7 +28,7 @@ export default function WhatsAppAgentPage({ registration, onRegistration }: {
     <SettingsStateProvider key={scope} scopeKey={scope} onRegistration={onRegistration}>
       <AgentSettings />
       {localStorage.getItem("impulsa.authMode") === "supabase"
-        ? <WhatsAppConnection businessId={context.business.id} branchId={branch.id} branchName={branch.name} />
+        ? <WhatsAppConnection userId={user.id} businessId={context.business.id} branchId={branch.id} branchName={branch.name} />
         : <SettingsCard title="Conexión de WhatsApp"><p>Para vincular o desconectar WhatsApp, inicia sesión con la cuenta administrativa del local.</p></SettingsCard>}
     </SettingsStateProvider>
     {blocker.state === "blocked" && <SettingsConfirmDialog title="Tienes cambios sin guardar"

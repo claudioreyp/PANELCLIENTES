@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { authHeaders } from "../../lib/api";
 import { SettingsCard, SettingsConfirmDialog } from "./SettingsPrimitives";
 import { useDirtyRegistration } from "./SettingsState";
@@ -6,17 +6,29 @@ import { createQrObservation, qrContinuityMs, type QrPhase } from "./whatsapp-qr
 
 type Connection = {
   configured: boolean; connected: boolean; forwarding: boolean; qr: string | null;
+  qrRemainingMs?: number | null;
   canDisconnect: boolean; recovering: boolean; remoteLogoutUncertain: boolean;
 };
 
 const qrPollMs = 2500;
+const rotationPollMs = 1500;
 const requestTimeoutMs = 10_000;
 type DisplayConnection = Connection & { qrPhase: QrPhase };
+
+// Keep only the last local's timing evidence in tab memory across POS navigation.
+// A newly authorized response must match its digest before the image is offered.
+let lastScope: { key: string; observation: ReturnType<typeof createQrObservation> } | undefined;
+function observationFor(key: string | null) {
+  if (!key) return createQrObservation();
+  if (lastScope?.key !== key) lastScope = { key, observation: createQrObservation() };
+  return lastScope.observation;
+}
 
 function validConnection(value: unknown): value is Connection {
   if (!value || typeof value !== "object") return false;
   const data = value as Record<string, unknown>;
   return ["configured", "connected", "forwarding", "canDisconnect", "recovering", "remoteLogoutUncertain"].every(key => typeof data[key] === "boolean")
+    && (data.qrRemainingMs == null || typeof data.qrRemainingMs === "number")
     && (data.qr === null || (typeof data.qr === "string" && data.qr.length < 500_000 && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(data.qr)));
 }
 
@@ -42,8 +54,8 @@ function connectionLabel(state: DisplayConnection | null) {
   return state.qr ? "Escanea el QR desde WhatsApp → Dispositivos vinculados → Vincular un dispositivo." : "Esperando un nuevo QR del local…";
 }
 
-export function WhatsAppConnection({ businessId, branchId, branchName }: {
-  businessId: number; branchId: number; branchName: string;
+export function WhatsAppConnection({ businessId, branchId, branchName, userId }: {
+  businessId: number; branchId: number; branchName: string; userId?: string;
 }) {
   const [state, setState] = useState<DisplayConnection | null>(null);
   const [readError, setReadError] = useState("");
@@ -51,11 +63,12 @@ export function WhatsAppConnection({ businessId, branchId, branchName }: {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const [observation] = useState(createQrObservation);
+  const scopeKey = userId && globalThis.crypto?.subtle ? JSON.stringify([userId, businessId, branchId]) : null;
+  const observation = useMemo(() => observationFor(scopeKey), [scopeKey]);
   const read = useRef<AbortController | null>(null);
   const write = useRef<AbortController | null>(null);
   useDirtyRegistration({ dirty: false, saving: busy, save: null });
-  useLayoutEffect(() => () => { read.current?.abort(); write.current?.abort(); observation.reset(); }, [businessId, branchId, observation]);
+  useLayoutEffect(() => () => { read.current?.abort(); write.current?.abort(); }, [businessId, branchId, observation]);
 
   useEffect(() => {
     let active = true;
@@ -83,10 +96,14 @@ export function WhatsAppConnection({ businessId, branchId, branchName }: {
         const next: unknown = await response.json();
         if (!validConnection(next)) throw new Error();
         if (controller.signal.aborted) return;
-        window.clearTimeout(qrExpiry);
         const qr = next.configured && !next.connected && !next.recovering ? next.qr : null;
+        const identity = qr && scopeKey
+          ? new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(qr))).join(",")
+          : qr;
+        if (controller.signal.aborted) return;
+        window.clearTimeout(qrExpiry);
         const received = performance.now();
-        const verified = observation.observe(qr, startedAt, received);
+        const verified = observation.observe(identity, startedAt, received, next.qrRemainingMs);
         setReadError("");
         setState({ ...next, qr: verified.phase === "ready" ? qr : null, qrPhase: verified.phase });
         if (verified.hideAt !== undefined) {
@@ -94,7 +111,10 @@ export function WhatsAppConnection({ businessId, branchId, branchName }: {
           qrExpiry = window.setTimeout(() => setState(current => current?.qr ? { ...current, qr: null, qrPhase: "waiting" } : current), visibleFor);
         }
         if (!next.configured || !next.canDisconnect || next.recovering) setConfirming(false);
-        delay = next.connected || !next.configured ? 15_000 : qrPollMs;
+        delay = qrPollMs;
+        if (next.connected || !next.configured) delay = 15_000;
+        else if (qr && verified.phase === "waiting") delay = rotationPollMs;
+        else if (verified.checkAt !== undefined) delay = Math.max(0, Math.min(qrPollMs, verified.checkAt - received));
       } catch {
         if (!controller.signal.aborted) { observation.reset(); setState(null); setConfirming(false); setReadError("No se pudo consultar el estado de WhatsApp."); }
       } finally {
@@ -122,7 +142,7 @@ export function WhatsAppConnection({ businessId, branchId, branchName }: {
       window.removeEventListener("online", recheck); window.removeEventListener("offline", recheck);
       window.removeEventListener("pageshow", restored);
     };
-  }, [businessId, branchId, busy, refresh, observation]);
+  }, [businessId, branchId, busy, refresh, observation, scopeKey]);
 
   function refreshState() {
     read.current?.abort();

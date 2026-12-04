@@ -38,6 +38,35 @@ it("refuses to fetch a QR when the authenticated local differs from the rendered
 const updated = "data:image/png;base64,iVBORw0KGgoA";
 async function advance(ms: number) { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); }
 
+it("offers the current attested QR on opening, keeps it during healthy checks and replaces it on rotation", async () => {
+  vi.useFakeTimers();
+  let current = qr;
+  const fetchState = vi.fn(async () => Response.json({ ...state, qr: current, qrRemainingMs: 24_000 }));
+  vi.stubGlobal("fetch", fetchState);
+  await act(async () => { render(<WhatsAppConnection businessId={1} branchId={2} branchName="Principal" />); });
+  const image = screen.getByRole("img");
+  expect(image).toHaveAttribute("src", qr);
+  await advance(2500);
+  expect(screen.getByRole("img")).toBe(image);
+  current = updated;
+  await advance(2500);
+  expect(screen.getByRole("img")).toHaveAttribute("src", updated);
+  expect(fetchState).toHaveBeenCalledTimes(3);
+});
+
+it("hides an expired QR even while the next read is still in flight", async () => {
+  vi.useFakeTimers();
+  const fetchState = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ ...state, qrRemainingMs: 6500 }))
+    .mockImplementationOnce(() => new Promise(() => {}));
+  vi.stubGlobal("fetch", fetchState);
+  await act(async () => { render(<WhatsAppConnection businessId={1} branchId={2} branchName="Principal" />); });
+  expect(screen.getByRole("img")).toBeVisible();
+  await advance(3500);
+  expect(fetchState).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("img")).toBeNull();
+});
+
 it("withholds the first QR, qualifies a rotation, and removes the same image at its fixed deadline", async () => {
   vi.useFakeTimers();
   let current = qr;
@@ -45,11 +74,13 @@ it("withholds the first QR, qualifies a rotation, and removes the same image at 
   await act(async () => { render(<WhatsAppConnection businessId={1} branchId={2} branchName="Principal" />); });
   expect(screen.queryByRole("img")).toBeNull();
   current = updated;
-  await advance(2500);
+  await advance(1500);
   expect(screen.getByText(/Comprobando/)).toBeVisible();
-  await advance(15_000);
+  await advance(10_499);
+  expect(screen.queryByRole("img")).toBeNull();
+  await advance(1);
   expect(screen.getByRole("img")).toHaveAttribute("src", updated);
-  await advance(19_500);
+  await advance(25_000);
   expect(screen.queryByRole("img")).toBeNull();
   await advance(10_000);
   expect(screen.queryByRole("img")).toBeNull();

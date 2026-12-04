@@ -41,6 +41,7 @@ async function localAccount(page: Page, id: number, role = "owner") {
       }
       if (url.pathname === "/whatsapp-qr/disconnect" && req.method() === "POST") {
         posts++; phone = null; preparing = true;
+        currentQr = posts === 1 ? png : nextPng;
         return dropAcknowledgement ? route.abort("failed") : route.fulfill({ status: 202, json: { accepted: true } });
       }
       return route.fulfill({ status: 405 });
@@ -101,9 +102,9 @@ test("disconnects, scans B and A again, keeping a second account and draft profi
     const active = "WhatsApp conectado. Agente activo.";
     await expect(page.getByText(active)).toBeVisible();
     await expect(otherPage.getByText(active)).toBeVisible();
-    for (const number of ["B", "A"]) {
+    for (const [number, code] of [["B", png], ["A", nextPng]]) {
       await disconnect(page);
-      await expectVerifiedQr(page, png);
+      await expectVerifiedQr(page, code);
       local.scan(number);
       await pollUntilText(page, active);
       await expect(page.getByRole("img", { name: /QR para vincular/ })).toHaveCount(0);
@@ -148,5 +149,19 @@ test("waits for a different QR even after the gateway returns the same one", asy
   await expect(image).toHaveCount(0);
   local.rotateQr();
   await expectVerifiedQr(page, nextPng);
+  expect(local.posts()).toBe(1);
+});
+
+test("revalidates a recently verified QR when returning from another POS screen", async ({ page, baseURL }) => {
+  test.skip(baseURL !== origin);
+  const local = await localAccount(page, 101);
+  await disconnect(page);
+  await expectVerifiedQr(page, png);
+  const menu = page.getByRole("button", { name: "Abrir menú" });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole("link", { name: "Menú", exact: true }).click();
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole("link", { name: "Agente de WhatsApp", exact: true }).click();
+  await expect(page.getByRole("img", { name: /QR para vincular/ })).toHaveAttribute("src", png);
   expect(local.posts()).toBe(1);
 });
