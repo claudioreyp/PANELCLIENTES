@@ -3,7 +3,7 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { DialogPortal, useDialogSurface } from "../../lib/dialog";
 import { api, ApiError } from "../../lib/api";
 import { resolveIdempotentIntent, type IdempotentIntent } from "../../lib/orders";
-import { archiveSettingsResource, saveSettings, settingsErrorMessage } from "../../lib/settings";
+import { saveSettings, settingsErrorMessage } from "../../lib/settings";
 import type { RestaurantTable } from "../../types";
 import type { SettingsRegister } from "../../types/settings";
 import { ZoneEditor } from "../ZoneEditor";
@@ -18,6 +18,7 @@ import {
   SettingsSkeleton,
 } from "./SettingsPrimitives";
 import { useDirtyRegistration, useSettingsDraft, useSettingsQuery } from "./SettingsState";
+import { RegisterRemovalDialog } from "./RegisterRemovalDialog";
 
 function ZoneNameDialog({ enabled, busy, error, onClose, onCreate }: {
   enabled: boolean;
@@ -222,21 +223,7 @@ export function RegistersSettings({ branchId }: { branchId: number }) {
     }
   }
 
-  async function archiveRegister() {
-    if (!archiveTarget) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await archiveSettingsResource(`/cash/registers/${archiveTarget.id}`, archiveTarget.version);
-      setArchiveTarget(null);
-      setSuccess("La caja se archivó y sus cortes permanecen disponibles.");
-      await query.reload(true);
-    } catch (caught) {
-      setError(settingsErrorMessage(caught, "No se pudo archivar la caja."));
-    } finally {
-      setSaving(false);
-    }
-  }
+  const lastActive = query.data.filter((register) => register.active && register.branch_id === branchId).length <= 1;
 
   return (
     <div className="settings-section-stack">
@@ -252,10 +239,11 @@ export function RegistersSettings({ branchId }: { branchId: number }) {
           {query.data.map((register) => <div className="settings-resource-row" key={register.id}>
             <div className="settings-resource-copy"><Vault /><span><strong>{register.name}</strong><small>{register.is_default ? "Caja predeterminada" : register.active ? "Activa" : "Archivada"}</small></span></div>
             <SettingsActionMenu
-              archiveDisabled={query.data.length <= 1 || register.is_default || register.has_open_session}
-              archiveHelp={query.data.length <= 1 ? "Necesitas al menos una caja." : register.is_default ? "Selecciona otra caja predeterminada antes de archivarla." : register.has_open_session ? "Cierra el período abierto antes de archivarla." : undefined}
+              archiveLabel="Eliminar"
+              archiveDisabled={lastActive || register.is_default || register.branch_id !== branchId || !query.available}
+              archiveHelp={lastActive ? "La sucursal debe conservar al menos una caja activa." : register.is_default ? "Selecciona otra caja predeterminada antes de eliminarla." : undefined}
               onEdit={() => { setError(null); openDraft({ id: register.id, name: register.name, is_default: register.is_default, version: register.version }); }}
-              onArchive={() => setArchiveTarget(register)}
+              onArchive={() => { setError(null); setSuccess(null); setArchiveTarget(register); }}
             />
           </div>)}
           {!query.data.length && <div className="settings-empty-inline"><Vault /><strong>Aún no hay cajas</strong><span>Crea la primera caja de esta sucursal.</span></div>}
@@ -266,7 +254,16 @@ export function RegistersSettings({ branchId }: { branchId: number }) {
         <label className="settings-field">Nombre de la caja<input autoFocus value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Ej. Caja principal" /></label>
         <label className="settings-check-row"><input type="checkbox" checked={draft.is_default} disabled={Boolean(draft.id && draft.is_default)} onChange={(event) => setDraft({ ...draft, is_default: event.target.checked })} /><span><strong>Caja predeterminada</strong><small>Los pagos sin una caja seleccionada se asignarán aquí.</small></span></label>
       </SettingsDrawer>}
-      {archiveTarget && <SettingsConfirmDialog title="Archivar caja" detail={`${archiveTarget.name} dejará de aceptar movimientos nuevos. Sus cortes y movimientos históricos se conservarán.`} confirmLabel="Archivar caja" danger busy={saving} onCancel={() => setArchiveTarget(null)} onConfirm={() => void archiveRegister()} />}
+      {archiveTarget && archiveTarget.branch_id === branchId && query.available && <RegisterRemovalDialog
+        key={archiveTarget.id} register={archiveTarget} branchId={branchId}
+        onCancel={() => { setArchiveTarget(null); void query.reload(); }}
+        onRemoved={() => {
+          query.setData((rows) => rows.filter((row) => row.id !== archiveTarget.id));
+          setArchiveTarget(null);
+          setSuccess("Caja eliminada. Sus cortes, movimientos y pagos se conservan.");
+          void query.reload(true);
+        }}
+      />}
     </div>
   );
 }
