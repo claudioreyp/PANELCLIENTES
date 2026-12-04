@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { authHeaders } from "../../lib/api";
 import { SettingsCard, SettingsConfirmDialog } from "./SettingsPrimitives";
 import { useDirtyRegistration } from "./SettingsState";
+import { createQrObservation, qrContinuityMs, type QrPhase } from "./whatsapp-qr-observation";
 
 type Connection = {
   configured: boolean; connected: boolean; forwarding: boolean; qr: string | null;
@@ -10,8 +11,7 @@ type Connection = {
 
 const qrPollMs = 2500;
 const requestTimeoutMs = 10_000;
-// Allow a full poll, including network latency, before withdrawing an unverified image.
-const qrFreshMs = requestTimeoutMs + 2 * qrPollMs;
+type DisplayConnection = Connection & { qrPhase: QrPhase };
 
 function validConnection(value: unknown): value is Connection {
   if (!value || typeof value !== "object") return false;
@@ -32,30 +32,30 @@ async function qrRequest(businessId: number, branchId: number, action: "state" |
   });
 }
 
-function connectionLabel(state: Connection | null, awaitingDifferentQr: boolean) {
+function connectionLabel(state: DisplayConnection | null) {
   if (!state) return "Consultando la conexión…";
   if (!state.configured) return "WhatsApp aún no habilitado.";
   if (state.recovering) return "Desconectando WhatsApp. Preparando un nuevo QR…";
   if (state.connected) return state.forwarding ? "WhatsApp conectado. Agente activo." : "WhatsApp vinculado. Atención pendiente de activación.";
-  if (awaitingDifferentQr) return "Esperando un QR distinto del anterior…";
   if (state.remoteLogoutUncertain) return "La conexión local se cerró. Revisa el dispositivo vinculado en WhatsApp y escanea el nuevo QR cuando esté disponible.";
-  return state.qr ? "Escanea el QR desde WhatsApp → Dispositivos vinculados → Vincular un dispositivo." : "WhatsApp desconectado. Esperando el QR…";
+  if (state.qrPhase === "checking") return "Comprobando que el nuevo QR siga disponible…";
+  return state.qr ? "Escanea el QR desde WhatsApp → Dispositivos vinculados → Vincular un dispositivo." : "Esperando un nuevo QR del local…";
 }
 
 export function WhatsAppConnection({ businessId, branchId, branchName }: {
   businessId: number; branchId: number; branchName: string;
 }) {
-  const [state, setState] = useState<Connection | null>(null);
+  const [state, setState] = useState<DisplayConnection | null>(null);
   const [readError, setReadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const [skippedQr, setSkippedQr] = useState<string | null>(null);
+  const [observation] = useState(createQrObservation);
   const read = useRef<AbortController | null>(null);
   const write = useRef<AbortController | null>(null);
   useDirtyRegistration({ dirty: false, saving: busy, save: null });
-  useLayoutEffect(() => () => { read.current?.abort(); write.current?.abort(); }, [businessId, branchId]);
+  useLayoutEffect(() => () => { read.current?.abort(); write.current?.abort(); observation.reset(); }, [businessId, branchId, observation]);
 
   useEffect(() => {
     let active = true;
@@ -69,13 +69,14 @@ export function WhatsAppConnection({ businessId, branchId, branchName }: {
       }
       const controller = new AbortController();
       read.current = controller;
-      const startedAt = Date.now();
+      const startedAt = performance.now();
       let delay: number | null = 5000;
       try {
         const response = await qrRequest(businessId, branchId, "state", controller.signal);
         if (controller.signal.aborted) return;
         if (response.status === 401 || response.status === 403) {
           delay = null;
+          observation.reset();
           setState(null); setConfirming(false); setReadError("La sesión no tiene acceso al WhatsApp de este local."); return;
         }
         if (!response.ok) throw new Error();
@@ -83,18 +84,19 @@ export function WhatsAppConnection({ businessId, branchId, branchName }: {
         if (!validConnection(next)) throw new Error();
         if (controller.signal.aborted) return;
         window.clearTimeout(qrExpiry);
-        const usableQr = Date.now() - startedAt < qrFreshMs ? next.qr : null;
-        if (next.connected || !next.configured) setSkippedQr(null);
-        else if (usableQr) setSkippedQr(previous => previous === usableQr ? previous : null);
+        const qr = next.configured && !next.connected && !next.recovering ? next.qr : null;
+        const received = performance.now();
+        const verified = observation.observe(qr, startedAt, received);
         setReadError("");
-        setState({ ...next, qr: usableQr });
-        if (usableQr) {
-          qrExpiry = window.setTimeout(() => setState(current => current?.qr ? { ...current, qr: null } : current), qrFreshMs);
+        setState({ ...next, qr: verified.phase === "ready" ? qr : null, qrPhase: verified.phase });
+        if (verified.hideAt !== undefined) {
+          const visibleFor = Math.min(qrContinuityMs, verified.hideAt - received);
+          qrExpiry = window.setTimeout(() => setState(current => current?.qr ? { ...current, qr: null, qrPhase: "waiting" } : current), visibleFor);
         }
         if (!next.configured || !next.canDisconnect || next.recovering) setConfirming(false);
         delay = next.connected || !next.configured ? 15_000 : qrPollMs;
       } catch {
-        if (!controller.signal.aborted) { setState(null); setConfirming(false); setReadError("No se pudo consultar el estado de WhatsApp."); }
+        if (!controller.signal.aborted) { observation.reset(); setState(null); setConfirming(false); setReadError("No se pudo consultar el estado de WhatsApp."); }
       } finally {
         if (read.current === controller) read.current = null;
         if (active && !controller.signal.aborted && !document.hidden && delay !== null) timer = window.setTimeout(poll, delay);
@@ -104,6 +106,7 @@ export function WhatsAppConnection({ businessId, branchId, branchName }: {
       window.clearTimeout(timer);
       window.clearTimeout(qrExpiry);
       read.current?.abort();
+      observation.reset();
       setState(null); setReadError(""); setConfirming(false);
       if (!document.hidden) void poll();
     }
@@ -119,7 +122,7 @@ export function WhatsAppConnection({ businessId, branchId, branchName }: {
       window.removeEventListener("online", recheck); window.removeEventListener("offline", recheck);
       window.removeEventListener("pageshow", restored);
     };
-  }, [businessId, branchId, busy, refresh]);
+  }, [businessId, branchId, busy, refresh, observation]);
 
   function refreshState() {
     read.current?.abort();
@@ -131,6 +134,7 @@ export function WhatsAppConnection({ businessId, branchId, branchName }: {
     const controller = new AbortController();
     write.current = controller;
     read.current?.abort();
+    observation.reset();
     setBusy(true); setState(null); setConfirming(false); setActionError(""); setReadError("");
     try {
       const response = await qrRequest(businessId, branchId, "disconnect", controller.signal);
@@ -144,14 +148,13 @@ export function WhatsAppConnection({ businessId, branchId, branchName }: {
   }
 
   const canDisconnect = state?.configured && state.canDisconnect && !state.recovering;
-  const availableQr = state?.qr !== skippedQr ? state?.qr : null;
   return <SettingsCard title="Conexión de WhatsApp">
-    <p role="status">{busy ? "Desconectando WhatsApp…" : readError || connectionLabel(state, Boolean(skippedQr))}</p>
+    <p role="status">{busy ? "Desconectando WhatsApp…" : readError || connectionLabel(state)}</p>
     {actionError && <p role="alert">{actionError}</p>}
-    {state?.configured && !state.connected && !state.recovering && availableQr && <>
-      <img key={availableQr} className="agent-connection-qr" src={availableQr} alt={`QR para vincular WhatsApp a ${branchName}`} />
+    {state?.configured && !state.connected && !state.recovering && state.qr && <>
+      <img key={state.qr} className="agent-connection-qr" src={state.qr} alt={`QR para vincular WhatsApp a ${branchName}`} />
       <button type="button" className="button button-secondary" onClick={() => {
-        setSkippedQr(availableQr); refreshState();
+        observation.skip(); refreshState();
       }}>Esperar otro QR</button>
     </>}
     {readError && <button type="button" className="button button-secondary" onClick={refreshState}>Actualizar estado</button>}
