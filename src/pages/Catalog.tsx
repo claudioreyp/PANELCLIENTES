@@ -1116,18 +1116,15 @@ export function CatalogPage() {
 
   async function removeProductFromMenu(product: Product) {
     setOpenProductMenu(null);
-    if (!window.confirm(`¿Borrar "${product.name}" del menú? Podrás restaurarlo desde Disponibilidad.`)) return;
+    if (!window.confirm(`¿Borrar "${product.name}" del menú y de Disponibilidad? Se conservará el historial de ventas.`)) return;
     setSaving(true);
     try {
-      await api(`/catalog/products/${product.id}/availability`, {
-        method: "PATCH",
-        body: JSON.stringify({ available: false }),
-      });
+      await api<void>(`/catalog/products/${product.id}`, { method: "DELETE" });
       resource.setData((current) => current ? {
         ...current,
-        products: current.products.map((item) => item.id === product.id ? { ...item, available: false } : item),
+        products: current.products.filter((item) => item.id !== product.id),
       } : current);
-      notify("Producto retirado del menú. Puedes restaurarlo en Disponibilidad.");
+      notify("Producto eliminado del menú.");
     } catch (caught) {
       notify(catalogActionError(caught, "No se pudo retirar el producto"), "error");
     } finally {

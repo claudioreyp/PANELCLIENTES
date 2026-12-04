@@ -23,9 +23,11 @@ export function productUnavailableReason(product: Product): string | null {
 }
 
 export function catalogAvailabilityItems(catalog: Catalog): AvailabilityItem[] {
-  const categories = new Map(catalog.categories.map((category) => [category.id, category.name]));
+  const categories = new Map(catalog.categories.map((category) => [category.id, category]));
   const items = catalog.products.flatMap<AvailabilityItem>((product) => {
-    const subtitle = categories.get(product.category_id || -1) || "Sin categoría";
+    const category = product.category_id == null ? undefined : categories.get(product.category_id);
+    if (category?.active === false) return [];
+    const subtitle = category?.name || "Sin categoría";
     const variants = product.variants.filter((variant) => variant.active);
     return variants.length ? variants.map((variant) => ({
       key: `variant:${variant.id}`, kind: "variant" as const, id: variant.id,

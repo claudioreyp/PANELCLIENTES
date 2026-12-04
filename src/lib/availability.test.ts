@@ -16,6 +16,16 @@ describe("catalog availability", () => {
     expect(rows.map((row) => row.key)).toEqual(["variant:1", "variant:2", "modifier:1"]);
     expect(availabilityPath(rows[2])).toBe("/catalog/modifiers/1/availability");
   });
+  it("hides products in retired categories and keeps uncategorized products that can be reactivated", () => {
+    const next = structuredClone(catalog);
+    next.categories[0].active = false;
+    next.products.push({ ...next.products[0], id: 2, name: "Lasaña", category_id: null, variants: [], available: false });
+    const rows = catalogAvailabilityItems(next);
+    expect(rows.map((row) => row.name)).toEqual(["BBQ", "Lasaña"]);
+    expect(rows[1]).toMatchObject({ subtitle: "Sin categoría", available: false });
+    const restored = updateCatalogAvailability(next, rows[1], true);
+    expect(catalogAvailabilityItems(restored).filter((row) => !row.available)).toEqual([]);
+  });
   it("updates linked groups and respects obligatory total capacity", () => {
     const next = updateCatalogAvailability(catalog, catalogAvailabilityItems(catalog)[2], false);
     expect(next.modifier_groups[0].modifiers[0].available).toBe(false);

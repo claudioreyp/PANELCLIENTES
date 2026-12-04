@@ -24,7 +24,11 @@ async function mockWorkspace(page: Page) {
     { id: 4, name: "Archivada", active: false, available: false, price_delta: 0 },
   ];
   const product = { id: 1, name: "Alitas", category_id: 1, available: true, price: 25, variants, modifier_groups: groups, product_type: "standard", service_channels: ["pos_takeaway", "pos_counter", "pos_delivery", "pos_tables"], recipe: [], combo_components: [] };
-  const catalog = { branch, categories: [{ id: 1, name: "Alitas y boneless", active: true, sort_order: 0 }], products: [product], modifier_groups: groups, ingredients: [], promotions: [] };
+  const retiredProduct = { ...product, id: 2, category_id: 2, name: "Producto retirado", available: false, variants: [] };
+  const catalog = {
+    branch, categories: [{ id: 1, name: "Alitas y boneless", active: true, sort_order: 0 }, { id: 2, name: "Categoría retirada", active: false, sort_order: 1 }],
+    products: [product, retiredProduct], modifier_groups: groups, ingredients: [], promotions: [],
+  };
   const state = { failCatalog: false, failReport: false, failNextSwitch: false, reportQueries: [] as string[], writes: [] as string[] };
   await page.clock.setFixedTime(new Date("2026-09-08T23:00:00Z"));
   await page.addInitScript(() => {
@@ -34,6 +38,11 @@ async function mockWorkspace(page: Page) {
     const request = route.request(); const url = new URL(request.url()); const path = url.pathname.replace("/api/v1", "");
     if (path === "/context") return json(route, { role: "owner", business: { id: 1, slug: "restaurante", name: "Restaurante de prueba", status: "active", plan: "pro", currency: "PEN", timezone: "America/Lima", modules: { pos: true, inventory: true, cash: true } }, branches: [branch] });
     if (path === "/catalog") return state.failCatalog ? json(route, { detail: "Lectura temporalmente no disponible" }, 422) : json(route, catalog);
+    if (path === "/catalog/products/1" && request.method() === "DELETE") {
+      state.writes.push(path);
+      catalog.products = catalog.products.filter((item) => item.id !== 1);
+      return route.fulfill({ status: 204 });
+    }
     if (path === "/reports/dashboard") {
       state.reportQueries.push(url.search);
       if (state.failReport) return json(route, { detail: "Reporte temporalmente no disponible" }, 422);
@@ -58,6 +67,7 @@ async function mockWorkspace(page: Page) {
       return json(route, { id, available, product_available: product.available });
     }
     if (path === "/orders" || path === "/tables" || path === "/kitchen/commands") return json(route, []);
+    if (path === "/orders/printing/pending") return json(route, { branch_id: branch.id, items: [], next_after_order_id: null });
     if (path === "/orders/workspace") return json(route, { items: [], page: 1, page_size: 12, total: 0, review_count: 0, period: url.searchParams.get("period") || "day", view: url.searchParams.get("view") || "orders" });
     return json(route, { detail: `Ruta de prueba no simulada: ${path}` }, 404);
   });
@@ -72,6 +82,7 @@ test("mixed availability, confirmed writes, retry and required option restrictio
   const state = await mockWorkspace(page);
   await page.goto("/disponibilidad");
   await expect(page.getByText("1 - 9 de 9 items")).toBeVisible();
+  await expect(page.getByText("Producto retirado")).toHaveCount(0);
   await expect(page.getByText("Opción archivada")).toHaveCount(0);
   await expect(page.getByText("Alitas - Archivada")).toHaveCount(0);
   await expect(page.getByRole("row").filter({ hasText: "BBQ" }).locator("img")).toHaveCount(0);
@@ -88,9 +99,9 @@ test("mixed availability, confirmed writes, retry and required option restrictio
   state.failCatalog = true;
   await page.getByRole("switch", { name: "Desactivar Alitas - Chico" }).click();
   await expect(page.getByRole("switch", { name: "Activar Alitas - Chico" })).toBeVisible();
-  await expect(page.getByRole("status")).toContainText("desactivado");
+  await expect(page.getByRole("status").filter({ hasText: "Alitas - Chico desactivado" })).toBeVisible();
   await expect(page.getByRole("alert")).toContainText("Conservamos");
-  state.failCatalog = false; await page.getByRole("button", { name: "Reintentar" }).click();
+  state.failCatalog = false; await page.getByRole("button", { name: "Reintentar", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await page.getByRole("switch", { name: "Desactivar BBQ" }).click();
   await expect(page.getByRole("switch", { name: "Activar BBQ" })).toBeVisible();
@@ -102,12 +113,31 @@ test("mixed availability, confirmed writes, retry and required option restrictio
   expect(state.writes.every((path) => path.includes("/catalog/") && path.endsWith("/availability"))).toBe(true);
 });
 
+test("deleting a menu product removes it and its variants from both stock views", async ({ page }) => {
+  const state = await mockWorkspace(page);
+  await page.goto("/catalogo");
+  await page.getByRole("button", { name: "Opciones de Alitas", exact: true }).click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("menuitem", { name: "Borrar" }).click();
+  await expect(page.getByText("Producto eliminado del menú.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Opciones de Alitas", exact: true })).toHaveCount(0);
+  expect(state.writes).toEqual(["/catalog/products/1"]);
+  await page.goto("/disponibilidad");
+  await expect(page.getByRole("switch", { name: "Desactivar BBQ" })).toBeVisible();
+  await expect(page.getByRole("switch", { name: /Alitas/ })).toHaveCount(0);
+  await page.goto("/");
+  await expect(page.getByRole("region", { name: "Productos agotados", exact: true })).toContainText("No hay datos para mostrar");
+});
+
 test("home charts, provisional calendar dates, recovery and accessible layouts", async ({ page }, testInfo) => {
   const state = await mockWorkspace(page);
   await page.goto("/");
   await expect(page.getByText("67.50 S/", { exact: true })).toBeVisible();
   await expect(page.getByText("Propinas", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Personalizaciones agotadas", exact: true })).toContainText("Búfalo");
+  const soldOutProducts = page.getByRole("region", { name: "Productos agotados", exact: true });
+  await expect(soldOutProducts).toContainText("Alitas - Mediano");
+  await expect(soldOutProducts).not.toContainText("Producto retirado");
   await noOverflow(page);
   if (process.env.IMPECCABLE_REVIEW === "1") await page.screenshot({ path: `.impeccable/review/analytic-home-${testInfo.project.name}.png`, fullPage: true });
   const trigger = page.getByRole("button", { name: "Hoy", exact: true });
@@ -140,7 +170,7 @@ test("home charts, provisional calendar dates, recovery and accessible layouts",
   await dialog.getByRole("button", { name: "Aplicar" }).click();
   await expect(page.getByRole("alert")).toContainText("No se pudo cargar");
   await expect(page.getByText("67.50 S/", { exact: true })).toHaveCount(0);
-  state.failReport = false; await page.getByRole("button", { name: "Reintentar" }).click();
+  state.failReport = false; await page.getByRole("button", { name: "Reintentar", exact: true }).click();
   await expect(page.getByText("67.50 S/", { exact: true })).toBeVisible();
   await noOverflow(page);
 });
