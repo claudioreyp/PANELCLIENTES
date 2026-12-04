@@ -98,6 +98,22 @@ async function openSession(context: BrowserContext, pilot: boolean, origin: stri
 }
 
 test.use({ serviceWorkers: "block" });
+test("recupera comprobantes tras perder el módulo de una versión anterior", async ({ context, page, baseURL }) => {
+  const requests = await openSession(context, true, new URL(baseURL!).origin, "issue", "owner");
+  const module = /\/ScopedOrderReceipts(?:\.tsx|-[\w-]+\.js)(?:\?.*)?$/;
+  await page.route(module, route => route.fulfill({ status: 404, body: "Not Found" }));
+  await page.goto("/pedidos");
+  const openOrder = page.getByRole("button", { name: /Abrir pedido 301 de/ }).filter({ visible: true });
+  await openOrder.click();
+  await expect(page.getByRole("button", { name: "Imprimir pedido", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Recargar el POS" })).toBeVisible();
+  await page.unroute(module);
+  await page.getByRole("button", { name: "Recargar el POS" }).click();
+  await openOrder.click();
+  await expect(page.getByRole("button", { name: "Opciones de impresión" })).toBeVisible();
+  expect(requests.filter(request => request.startsWith("POST"))).toEqual([]);
+});
+
 test("el dueño registra la ficha de su sucursal y vincula una boleta de Nuevo RUS", async ({ context, page, baseURL }) => {
   await openSession(context, false, new URL(baseURL!).origin);
   const business = { id: 7, name: "Restaurante de muestra", modules: { pos: true, cash: true } };

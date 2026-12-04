@@ -11,6 +11,8 @@ type TenantState = {
   loading: boolean;
   error: string | null;
   selectBranch: (branchId: number) => void;
+  switchingBranch: boolean;
+  branchSwitchError: string | null;
   refresh: () => Promise<void>;
 };
 
@@ -38,6 +40,9 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [connectionRetryAttempt, setConnectionRetryAttempt] = useState(0);
+  const switchPending = useRef(false);
+  const [switchingBranch, setSwitchingBranch] = useState(false);
+  const [branchSwitchError, setBranchSwitchError] = useState<string | null>(null);
 
   const loadContext = useCallback(async () => {
     if (!userId) return;
@@ -49,12 +54,14 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       const allowedBranches = next.branch_ids;
       const branches = allowedBranches ? next.branches.filter(item => allowedBranches.includes(item.id)) : next.branches;
       setContext({ ...next, branches });
-      localStorage.setItem("impulsa.businessId", String(next.business.id));
-      const stored = Number(localStorage.getItem("impulsa.branchId"));
-      const selected = branches.find((item) => item.id === stored) || branches[0] || null;
+      sessionStorage.setItem("impulsa.businessId", String(next.business.id));
+      const stored = Number(sessionStorage.getItem("impulsa.branchId"));
+      const selected = branches.find(item => item.id === stored)
+        ?? branches.find(item => item.id === next.preferred_branch_id)
+        ?? branches.reduce<Branch | null>((first, item) => !first || item.id < first.id ? item : first, null);
       setBranch(selected);
-      if (selected) localStorage.setItem("impulsa.branchId", String(selected.id));
-      else localStorage.removeItem("impulsa.branchId");
+      if (selected) sessionStorage.setItem("impulsa.branchId", String(selected.id));
+      else sessionStorage.removeItem("impulsa.branchId");
       setError(null);
       setConnectionRetryAttempt(0);
     } catch (caught) {
@@ -94,6 +101,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const requests = requestVersion;
+    setBranchSwitchError(null);
     if (userId) void refresh();
     else {
       setContext(null);
@@ -140,14 +148,30 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [connectionRetryAttempt, error, loadContext, user]);
 
-  function selectBranch(branchId: number) {
-    const selected = context?.branches.find((item) => item.id === branchId) || null;
-    setBranch(selected);
-    if (selected) localStorage.setItem("impulsa.branchId", String(selected.id));
+  async function selectBranch(branchId: number) {
+    const selected = context?.branches.find(item => item.id === branchId);
+    if (!selected || selected.id === branch?.id || switchPending.current) return;
+    const version = requestVersion.current;
+    switchPending.current = true;
+    setSwitchingBranch(true);
+    setBranchSwitchError(null);
+    try {
+      await api(`/context/preferred-branch/${branchId}`, { method: "PUT" });
+      if (version !== requestVersion.current) return;
+      sessionStorage.setItem("impulsa.branchId", String(selected.id));
+      setBranch(selected);
+    } catch (cause) {
+      if (version === requestVersion.current) {
+        setBranchSwitchError(cause instanceof Error ? cause.message : "No se pudo cambiar de sucursal. Vuelve a intentarlo.");
+      }
+    } finally {
+      switchPending.current = false;
+      setSwitchingBranch(false);
+    }
   }
 
   return (
-    <TenantContext.Provider value={{ context, branch, loading, error, selectBranch, refresh }}>
+    <TenantContext.Provider value={{ context, branch, loading, error, selectBranch, switchingBranch, branchSwitchError, refresh }}>
       {user ? <TableZoneSessionProvider key={user.id}><QuerySessionProvider key={JSON.stringify([user.id, context?.business.id, branch?.id, context?.role, context?.roles, context?.branch_ids, context?.cash_register_ids])}>{children}</QuerySessionProvider></TableZoneSessionProvider> : children}
     </TenantContext.Provider>
   );

@@ -61,15 +61,17 @@ describe("API transport errors", () => {
     const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response("{}")));
     vi.stubGlobal("fetch", fetchMock);
     localStorage.setItem("impulsa.authMode", "device");
-    localStorage.setItem("impulsa.businessId", "10");
-    localStorage.setItem("impulsa.branchId", "91");
+    sessionStorage.setItem("impulsa.businessId", "10");
+    sessionStorage.setItem("impulsa.branchId", "91");
+    localStorage.setItem("impulsa.branchId", "92"); // Another tab's legacy scope.
     try {
       for (const path of ["/context", "/me", "/tables?branch_id=91"]) await api(path);
+      await api("/context/preferred-branch/93", { method: "PUT" });
       const headers = fetchMock.mock.calls.map(([, init]) => new Headers(init.headers));
-      expect(headers.map(value => value.get("X-Branch-Id"))).toEqual([null, null, "91"]);
+      expect(headers.map(value => value.get("X-Branch-Id"))).toEqual([null, null, "91", null]);
       expect(headers.every(value => value.get("X-Business-Id") === "10")).toBe(true);
     } finally {
-      localStorage.clear();
+      localStorage.clear(); sessionStorage.clear();
     }
   });
 

@@ -14,7 +14,7 @@ import { ORDER_PRINT_EVENT } from "./print-events";
 
 describe("authenticated API transport", () => {
   beforeEach(() => {
-    localStorage.clear();
+    localStorage.clear(); sessionStorage.clear();
     authMock.getSession.mockReset();
     authMock.refreshSession.mockReset();
   });
@@ -53,7 +53,7 @@ describe("authenticated API transport", () => {
     authMock.getSession.mockResolvedValue({ data: { session: null } });
     authMock[operation].mockResolvedValue({ data: { session: null }, error: outage });
     localStorage.setItem("impulsa.authMode", "supabase");
-    localStorage.setItem("impulsa.businessId", "2");
+    sessionStorage.setItem("impulsa.businessId", "2");
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
@@ -64,7 +64,7 @@ describe("authenticated API transport", () => {
     expect(isUnauthorizedError(caught)).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(localStorage.getItem("impulsa.authMode")).toBe("supabase");
-    expect(localStorage.getItem("impulsa.businessId")).toBe("2");
+    expect(sessionStorage.getItem("impulsa.businessId")).toBe("2");
     if (operation === "getSession") expect(authMock.refreshSession).not.toHaveBeenCalled();
   });
 

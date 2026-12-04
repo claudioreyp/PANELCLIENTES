@@ -9,14 +9,15 @@ export type FiscalCustomer = { document_type?: "DNI" | "RUC" | null; document_nu
 export type FiscalSeries = { id?: number; document_type: string; series: string; last_number: number; enabled: boolean };
 export type FiscalIssuer = {
   id?: number; business_id?: number; branch_id?: number; environment: "mock" | "development" | "production";
-  ruc: string; legal_name: string; address: string; ubigeo: string; currency: "PEN";
+  ruc: string; legal_name: string; address: string; establishment_code?: string; ubigeo: string; currency: "PEN";
   tax_regime: "NRUS" | "RER" | "RMT" | "GENERAL"; verified_at?: string | null; verification_note: string;
   default_affectation: "10" | "20" | "30"; default_tax_rate: string; reduced_rate_verified: boolean;
   version: number; series: FiscalSeries[];
   tax_profiles?: Record<string, { affectation: string; tax_rate: string }>;
 };
 export type CredentialStatus = { configured: boolean; environment?: string; status?: string; message?: string };
-export type FiscalSettings = { configured: boolean; issuer: FiscalIssuer | null; production_enabled: boolean; production_preview_enabled?: boolean; first_production_accepted_at?: string | null; credential_status?: CredentialStatus };
+export type BusinessFiscalConnection = { issuer_id: number; branch_name: string; ruc: string; legal_name: string; tax_regime: string; version: number };
+export type FiscalSettings = { configured: boolean; issuer: FiscalIssuer | null; production_enabled: boolean; production_preview_enabled?: boolean; first_production_accepted_at?: string | null; credential_status?: CredentialStatus; business_connections?: BusinessFiscalConnection[]; business_regime_changed?: boolean };
 export type FiscalRequest = { order_id: number; expected_version: number; document_type: FiscalType; customer: FiscalCustomer; buyer_identification_requested?: boolean; original_document_id?: string; reason?: string; reason_code?: string; adjustment_amount?: string };
 export type FiscalSnapshot = {
   order_id: number; order_folio: number | string; order_version: number; document_type: string;

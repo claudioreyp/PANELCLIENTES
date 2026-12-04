@@ -37,7 +37,7 @@ export function Shell({ children, canChangeAccount }: { children: ReactNode; can
   const { signOut, user } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState("");
-  const { context, branch, selectBranch } = useTenant();
+  const { context, branch, selectBranch, switchingBranch, branchSwitchError } = useTenant();
   const location = useLocation();
   const [menuLocation, setMenuLocation] = useState(location.key);
   const mobileMenuOpen = isMobile && menuOpen && menuLocation === location.key;
@@ -102,12 +102,13 @@ export function Shell({ children, canChangeAccount }: { children: ReactNode; can
         </div>
         <label className="sidebar-branch-picker">
           <span>Sucursal</span>
-          <div><PackageOpen /><select value={branch?.id || ""} onChange={(event) => {
+          <div><PackageOpen /><select value={branch?.id || ""} disabled={switchingBranch} onChange={(event) => {
             if (!canChangeAccount || canChangeAccount()) selectBranch(Number(event.target.value));
           }}>
             {context?.branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></div>
         </label>
+        {branchSwitchError && <p className="form-error" role="alert">{branchSwitchError}</p>}
         <nav>
           {navigation.filter(item => item.visible).map(({ to, label, icon: Icon, end }) => (
             <NavLink key={to} to={to} end={end} onMouseEnter={() => preloadRoute(to)} onFocus={() => preloadRoute(to)} onClick={() => setMenuOpen(false)}>

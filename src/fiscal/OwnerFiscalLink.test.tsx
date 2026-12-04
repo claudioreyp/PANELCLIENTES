@@ -15,9 +15,9 @@ function openLink(owner = true) {
 }
 beforeEach(() => {
   request.mockReset().mockResolvedValue(link);
-  localStorage.setItem("impulsa.businessId", "1"); localStorage.setItem("impulsa.branchId", "2");
+  sessionStorage.setItem("impulsa.businessId", "1"); sessionStorage.setItem("impulsa.branchId", "2");
 });
-afterEach(() => { cleanup(); localStorage.clear(); });
+afterEach(() => { cleanup(); localStorage.clear(); sessionStorage.clear(); });
 
 it("abre el vínculo del dueño al recargar y verifica únicamente las series de esa sucursal", async () => {
   openLink();
@@ -43,6 +43,26 @@ it("rechaza datos de otra sucursal antes de mostrar los campos de credenciales",
   openLink();
   expect(await screen.findByRole("alert")).toHaveTextContent("sucursal actual");
   expect(screen.queryByLabelText("personaToken")).toBeNull();
+});
+
+it("configura una sede nueva con la conexión del negocio y su código de establecimiento", async () => {
+  const source = {issuer_id: 15, branch_name: "Principal", legal_name: "Empresa", ruc: "20999999991", tax_regime: "RMT", version: 3};
+  const fresh = {...link, profile_ready: false, configured: false, ruc: null, boleta_series: null, factura_series: null,
+    business_connections: [source], version: 0};
+  request.mockResolvedValueOnce(fresh).mockResolvedValueOnce({...fresh, ruc: source.ruc, configured: true, profile_ready: true,
+    boleta_series: "B022", factura_series: "F022", shared_issuer_id: 15, establishment_code: "0014", version: 1});
+  openLink();
+  const establishment = await screen.findByLabelText("Código de establecimiento SUNAT");
+  expect(screen.queryByLabelText("personaToken")).toBeNull();
+  fireEvent.change(establishment, {target: {value: "0014"}});
+  fireEvent.change(screen.getByLabelText("Serie de boleta"), {target: {value: "B022"}});
+  fireEvent.change(screen.getByLabelText("Serie de factura (opcional)"), {target: {value: "F022"}});
+  fireEvent.click(screen.getByLabelText(/Confirmo el establecimiento/));
+  fireEvent.click(screen.getByRole("button", {name: "Verificar y guardar"}));
+  expect(await screen.findByText("Conexión verificada y guardada en producción.")).toBeInTheDocument();
+  expect(request.mock.calls[1][0]).toBe("/link/shared");
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({source_issuer_id: 15, source_version: 3, expected_version: 0,
+    confirmed_ruc: source.ruc, establishment_code: "0014", boleta_series: "B022", factura_series: "F022", identity_confirmed: true});
 });
 
 it("ignora la URL de vinculación sin permiso de dueño", () => {

@@ -66,7 +66,9 @@ export function MembersSettings() {
   const canCreate = Boolean(capabilities && assignable.length);
   const canSave = enabled && members.available && !members.loading && (draft?.id ? editing?.capabilities?.can_edit === true : canCreate);
   const branches = context?.branches ?? [];
-  const branchIds = draft?.all_branches ? branches.map(item => item.id) : draft?.branch_ids ?? [];
+  const localStaff = draft && !draft.id && draft.roles.some(role => ["cashier", "waiter", "dispatcher"].includes(role));
+  const branchIds = localStaff ? (branch ? [branch.id] : [])
+    : draft?.all_branches ? branches.map(item => item.id) : draft?.branch_ids ?? [];
   const registers = members.data.cash_registers ?? [];
   const cashRole = needsRegister(draft?.roles ?? []);
   const cashIds = cashRole ? selectedRegisters(branchIds, registers, draft?.cash_register_ids ?? []) : [];
@@ -212,10 +214,11 @@ export function MembersSettings() {
           onChange={roles => setDraft({ ...draft, roles, cash_register_ids: needsRegister(roles) ? cashIds : [] })} />
         <div className="settings-divider" />
         <fieldset className="settings-branch-access"><legend>Sucursales con acceso</legend>
-          {branches.length > 1 && <label><input type="checkbox" checked={draft.all_branches}
+          {localStaff && <span>{branch?.name}</span>}
+          {!localStaff && branches.length > 1 && <label><input type="checkbox" checked={draft.all_branches}
             disabled={selfRestricted && branches.some(item => !editing?.branch_ids.includes(item.id))}
             onChange={event => updateBranches(event.target.checked ? branches.map(item => item.id) : [branch?.id ?? branches[0].id], event.target.checked)} />Todas las sucursales</label>}
-          {!draft.all_branches && branches.map(item => <label key={item.id}><input type="checkbox" checked={branchIds.includes(item.id)}
+          {!localStaff && !draft.all_branches && branches.map(item => <label key={item.id}><input type="checkbox" checked={branchIds.includes(item.id)}
             disabled={branches.length === 1 || (selfRestricted && !editing?.branch_ids.includes(item.id))}
             onChange={event => updateBranches(event.target.checked ? [...branchIds, item.id] : branchIds.filter(id => id !== item.id), false)} />{item.name}</label>)}
         </fieldset>

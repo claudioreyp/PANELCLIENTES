@@ -16,7 +16,7 @@ let failLogout: boolean;
 let requests: string[];
 
 beforeEach(() => {
-  localStorage.clear();
+  localStorage.clear(); sessionStorage.clear();
   vi.resetAllMocks();
   auth.getSession.mockResolvedValue({ data: { session: null } });
   auth.onAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe: vi.fn() } } });
@@ -37,7 +37,7 @@ beforeEach(() => {
     return Response.json({ signed_out: true });
   }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear(); });
 
 it("keeps the last confirmed link until the API explicitly reports an unlinked terminal", async () => {
   rememberDeviceLink(true);
@@ -56,14 +56,14 @@ it("keeps the paired terminal after PIN logout and follows subsequent email sess
   failLogout = true;
   await act(async () => { await expect(result.current.signOut()).rejects.toThrow(); });
   expect(result.current.user?.id).toBe(worker.id);
-  expect(localStorage.getItem("impulsa.branchId")).toBe("9");
+  expect(sessionStorage.getItem("impulsa.branchId")).toBe("9");
 
   failLogout = false;
   await act(() => result.current.signOut());
   expect(result.current.user).toBeNull();
   expect(localStorage.getItem("impulsa.authMode")).toBe("device");
-  expect(localStorage.getItem("impulsa.branchId")).toBeNull();
-  expect(localStorage.getItem("impulsa.businessId")).toBeNull();
+  expect(sessionStorage.getItem("impulsa.branchId")).toBeNull();
+  expect(sessionStorage.getItem("impulsa.businessId")).toBeNull();
   expect(requests.filter(path => path === "logout")).toHaveLength(2);
   expect(auth.signOut).not.toHaveBeenCalled();
 
@@ -81,18 +81,18 @@ it.each([
 ])("ends an email session at the appropriate scope when linked=$linked", async ({ linked, scope, mode }) => {
   rememberDeviceLink(linked);
   localStorage.setItem("impulsa.authMode", "supabase");
-  localStorage.setItem("impulsa.businessId", "11");
+  sessionStorage.setItem("impulsa.businessId", "11");
   auth.getSession.mockResolvedValue({ data: { session: ownerSession } });
   const { result } = renderHook(useAuth, { wrapper: AuthProvider });
   await waitFor(() => expect(result.current.user?.id).toBe(owner.id));
   auth.signOut.mockResolvedValueOnce({ error: new Error("Servicio no disponible") });
   await act(async () => { await expect(result.current.signOut()).rejects.toThrow(); });
   expect(result.current.user?.id).toBe(owner.id);
-  expect(localStorage.getItem("impulsa.businessId")).toBe("11");
+  expect(sessionStorage.getItem("impulsa.businessId")).toBe("11");
   await act(() => result.current.signOut());
   expect(auth.signOut).toHaveBeenLastCalledWith({ scope });
   expect(localStorage.getItem("impulsa.authMode")).toBe(mode);
-  expect(localStorage.getItem("impulsa.businessId")).toBeNull();
+  expect(sessionStorage.getItem("impulsa.businessId")).toBeNull();
   expect(result.current.user).toBeNull();
   expect(requests).toEqual([]);
 });

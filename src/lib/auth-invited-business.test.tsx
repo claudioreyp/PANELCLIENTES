@@ -10,12 +10,12 @@ const auth = vi.hoisted(() => ({
 vi.mock("./supabase", () => ({ supabase: { auth } }));
 
 beforeEach(() => {
-  localStorage.clear();
+  localStorage.clear(); sessionStorage.clear();
   auth.getSession.mockReset().mockResolvedValue({ data: { session: null } });
   auth.signInWithPassword.mockReset();
   auth.onAuthStateChange.mockReset().mockReturnValue({ data: { subscription: { unsubscribe: vi.fn() } } });
 });
-afterEach(() => { cleanup(); localStorage.clear(); });
+afterEach(() => { cleanup(); localStorage.clear(); sessionStorage.clear(); });
 
 it.each([
   ["EQUIPO@pizza.test", "42"],
@@ -26,12 +26,12 @@ it.each([
   auth.signInWithPassword.mockImplementation(() => new Promise(resolve => {
     complete = () => resolve({ data: { user: session.user, session } });
   }));
-  localStorage.setItem("impulsa.businessId", "15");
-  localStorage.setItem("impulsa.branchId", "91");
+  sessionStorage.setItem("impulsa.businessId", "15");
+  sessionStorage.setItem("impulsa.branchId", "91");
   const observedScope: (string | null)[] = [];
   const { result } = renderHook(() => {
     const state = useAuth();
-    if (state.user) observedScope.push(localStorage.getItem("impulsa.businessId"));
+    if (state.user) observedScope.push(sessionStorage.getItem("impulsa.businessId"));
     return state;
   }, { wrapper: AuthProvider });
   await waitFor(() => expect(result.current.loading).toBe(false));
@@ -43,5 +43,5 @@ it.each([
   await act(async () => { complete(); await login; });
   expect(observedScope.length).toBeGreaterThan(0);
   expect(observedScope.every(scope => scope === expectedBusiness)).toBe(true);
-  expect(localStorage.getItem("impulsa.branchId")).toBeNull();
+  expect(sessionStorage.getItem("impulsa.branchId")).toBeNull();
 });

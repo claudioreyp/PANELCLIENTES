@@ -8,6 +8,6 @@
   "rewrites": [
     { "source": "/whatsapp-qr/state", "destination": "https://n8n.srv1547104.hstgr.cloud/whatsapp-qr/state" },
     { "source": "/whatsapp-qr/disconnect", "destination": "https://n8n.srv1547104.hstgr.cloud/whatsapp-qr/disconnect" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/((?!assets/).*)", "destination": "/index.html" }
   ]
 }

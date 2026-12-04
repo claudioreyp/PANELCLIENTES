@@ -20,9 +20,16 @@ type AuthState = {
 const AuthContext = createContext<AuthState | null>(null);
 
 function clearTenantScope() {
-  localStorage.removeItem("impulsa.businessId");
-  localStorage.removeItem("impulsa.branchId");
+  sessionStorage.removeItem("impulsa.businessId");
+  sessionStorage.removeItem("impulsa.branchId");
+  sessionStorage.removeItem("impulsa.scopeUserId");
   localStorage.removeItem("impulsa.devRole");
+}
+
+function bindTabAccount(userId: string) {
+  const previous = sessionStorage.getItem("impulsa.scopeUserId");
+  if (previous && previous !== userId) clearTenantScope();
+  sessionStorage.setItem("impulsa.scopeUserId", userId);
 }
 
 function setSignedOutMode(previousMode: string | null) {
@@ -52,14 +59,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const session = await getDeviceSession();
           if (!current()) return;
           if (session.linked && session.user) {
-            localStorage.setItem("impulsa.businessId", String(session.business_id));
-            localStorage.setItem("impulsa.branchId", String(session.branch_id));
+            bindTabAccount(session.user.id);
+            sessionStorage.setItem("impulsa.businessId", String(session.business_id));
+            sessionStorage.setItem("impulsa.branchId", String(session.branch_id));
             setUser({ id: session.user.id, email: session.user.name });
           } else {
             setSignedOutMode(mode);
             setUser(null);
           }
         } else if (mode === "dev" && canUseDevMode) {
+          bindTabAccount("dev-owner");
           setUser({ id: "dev-owner", email: "owner@impulsa.local" });
         } else {
           if (mode === "dev") {
@@ -70,6 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const result = await supabase?.auth.getSession();
           if (!current()) return;
           const session = result?.data.session;
+          if (session?.user) bindTabAccount(session.user.id);
           setUser(session?.user || null);
           if (session?.access_token) localStorage.setItem("impulsa.authMode", "supabase");
         }
@@ -92,6 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!active || authChange.current.pending || mode === "device" || mode === "dev") return;
       ++restoreVersion;
       if (!session && event === "SIGNED_OUT") setSignedOutMode(mode);
+      if (session?.user) bindTabAccount(session.user.id);
       setUser(session?.user || null);
       if (session?.access_token) localStorage.setItem("impulsa.authMode", "supabase");
       setLoading(false);
@@ -121,8 +132,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(null);
         }
         else if (session.user.id !== userId) {
-          localStorage.setItem("impulsa.businessId", String(session.business_id));
-          localStorage.setItem("impulsa.branchId", String(session.branch_id));
+          bindTabAccount(session.user.id);
+          sessionStorage.setItem("impulsa.businessId", String(session.business_id));
+          sessionStorage.setItem("impulsa.branchId", String(session.branch_id));
           setUser({ id: session.user.id, email: session.user.name });
         }
       } catch { /* A transport failure does not establish that the session was revoked. */ }
@@ -153,13 +165,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error("No pudimos completar el acceso. Inténtalo nuevamente.");
       }
       const sameEmail = data.user.email?.trim().toLowerCase() === email.trim().toLowerCase();
+      bindTabAccount(data.user.id);
       localStorage.setItem("impulsa.authMode", "supabase");
       if (sameEmail && invitedBusinessId && Number.isSafeInteger(invitedBusinessId) && invitedBusinessId > 0) {
-        localStorage.setItem("impulsa.businessId", String(invitedBusinessId));
+        sessionStorage.setItem("impulsa.businessId", String(invitedBusinessId));
       } else {
-        localStorage.removeItem("impulsa.businessId");
+        sessionStorage.removeItem("impulsa.businessId");
       }
-      localStorage.removeItem("impulsa.branchId");
+      sessionStorage.removeItem("impulsa.branchId");
       localStorage.removeItem("impulsa.devRole");
       setUser(data.user);
     } finally {
@@ -169,6 +182,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   function signInDev() {
     if (!canUseDevMode) return;
+    bindTabAccount("dev-owner");
     localStorage.setItem("impulsa.authMode", "dev");
     setUser({ id: "dev-owner", email: "owner@impulsa.local" });
   }
@@ -188,8 +202,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
       localStorage.setItem("impulsa.authMode", "device");
-      localStorage.setItem("impulsa.businessId", String(session.business_id));
-      localStorage.setItem("impulsa.branchId", String(session.branch_id));
+      bindTabAccount(session.user.id);
+      sessionStorage.setItem("impulsa.businessId", String(session.business_id));
+      sessionStorage.setItem("impulsa.branchId", String(session.branch_id));
       localStorage.removeItem("impulsa.devRole");
       setUser({ id: session.user.id, email: session.user.name });
     } finally {

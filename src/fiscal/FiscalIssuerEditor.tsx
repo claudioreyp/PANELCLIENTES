@@ -24,6 +24,7 @@ function profileDraft(issuer: FiscalIssuer | null) {
   const sameDelivery = product && delivery && product.affectation === delivery.affectation && Number(product.tax_rate) === Number(delivery.tax_rate);
   return {
     ruc: issuer?.ruc ?? "", legalName: issuer?.legal_name ?? null, address: issuer?.address ?? "", ubigeo: issuer?.ubigeo ?? "",
+    establishment: issuer?.establishment_code ?? "0000",
     regime: (issuer?.tax_regime ?? "") as RegimeChoice, source: issuer?.verification_note ?? "",
     product: product ? taxKey(product) ?? "saved" : "standard",
     delivery: sameDelivery || !issuer ? "same" : delivery ? "saved" : "pending",
@@ -48,7 +49,7 @@ export function FiscalIssuerEditor({ issuer, onCancel, onSaved }: {
   const legalName = draft.legalName ?? identity.name ?? "";
   const nrus = draft.regime === "NRUS";
   const requiresReduced = !nrus && draft.product === "reduced";
-  const allowed = !!draft.regime && confirmed && (!requiresReduced || reduced) && !!legalName.trim();
+  const allowed = !!draft.regime && confirmed && (!requiresReduced || reduced) && !!legalName.trim() && /^[0-9]{4}$/.test(draft.establishment);
   useDirtyRegistration({ dirty, saving, save: null });
 
   function field<K extends keyof typeof draft>(key: K, value: typeof draft[K]) {
@@ -69,6 +70,7 @@ export function FiscalIssuerEditor({ issuer, onCancel, onSaved }: {
       await fiscalApi<FiscalSettings>("/settings", { method: "PUT", signal: controller.signal, body: JSON.stringify({
         expected_version: issuer?.version ?? 0, environment: "production", currency: "PEN",
         ruc: draft.ruc, legal_name: legalName.trim(), address: draft.address.trim(), ubigeo: draft.ubigeo,
+        establishment_code: draft.establishment,
         tax_regime: draft.regime, verification_confirmed: confirmed, verification_note: draft.source.trim(),
         default_affectation: product.affectation, default_tax_rate: product.tax_rate,
         reduced_rate_verified: nrus ? false : reduced, tax_profiles: nrus ? {} : taxProfiles, series: [],
@@ -93,6 +95,8 @@ export function FiscalIssuerEditor({ issuer, onCancel, onSaved }: {
           <label>Razón social del emisor<input required maxLength={180} value={legalName} onChange={e => field("legalName", e.target.value)} /></label>
           {identity.message && <p className="local-fiscal-full fiscal-hint" role="status">{identity.message}</p>}
           <label className="local-fiscal-full">Dirección fiscal (opcional)<input maxLength={300} value={draft.address} onChange={e => field("address", e.target.value)} /></label>
+          <label>Código de establecimiento SUNAT<input required inputMode="numeric" pattern="[0-9]{4}" maxLength={4}
+            value={draft.establishment} onChange={e => field("establishment", e.target.value)} /></label>
           <div className="local-fiscal-full"><UbigeoField required={false} value={draft.ubigeo || null} onChange={value => field("ubigeo", value || "")} disabled={!enabled || saving} /></div>
           <div className="local-fiscal-full"><RegimeHelp value={draft.regime} onChange={value => field("regime", value)} /></div>
           {draft.regime && !nrus && <>

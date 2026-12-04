@@ -88,7 +88,7 @@ function BranchFiscalSettings({ onLink }: { onLink?: () => void }) {
   return <section className="settings-section-stack">
     <SettingsSectionHeader title="SUNAT" description="Emisión de boletas y facturas electrónicas de esta sucursal."
       action={onLink && !editing && <button type="button" className="button button-secondary" onClick={onLink} disabled={!enabled || checking}>
-        <Link2 size={18} aria-hidden="true" />Vincular con APISUNAT</button>} />
+        <Link2 size={18} aria-hidden="true" />{!issuer && settings?.business_connections?.length ? "Usar conexión del negocio" : "Vincular con APISUNAT"}</button>} />
     <SettingsFeedback notice={query.notice} error={query.error || error} success={taxNotice} />
     {query.loading && <p role="status">Consultando la configuración fiscal…</p>}
     {query.error && <button className="button button-secondary" onClick={() => void query.reload()}>Volver a consultar</button>}
@@ -104,7 +104,11 @@ function BranchFiscalSettings({ onLink }: { onLink?: () => void }) {
           <div><dt>Ambiente</dt><dd>{environmentLabel(issuer.environment)}</dd></div>
           {issuer.address && <div><dt>Dirección fiscal</dt><dd>{issuer.address}</dd></div>}
           {issuer.ubigeo && <div><dt>Ubigeo</dt><dd>{issuer.ubigeo}</dd></div>}
-        </dl> : <p>Registra el RUC, la razón social y el régimen tributario para vincular esta sucursal.</p>}
+          {issuer.establishment_code && <div><dt>Código de establecimiento</dt><dd>{issuer.establishment_code}</dd></div>}
+        </dl> : onLink && !!settings.business_connections?.length ? <>
+          {settings.business_connections.map(item => <p key={item.issuer_id}>{item.legal_name} · RUC {item.ruc} · {item.branch_name}</p>)}
+          <p>La conexión del negocio está disponible. Confirma el establecimiento y las series de esta sucursal para habilitar la emisión.</p>
+        </> : <p>Registra el RUC, la razón social y el régimen tributario para vincular esta sucursal.</p>}
         {onLink && <button type="button" className="button button-secondary" disabled={!enabled} onClick={() => {
           setEditing(true); setTaxNotice(""); setError("");
         }}>{issuer ? "Editar ficha fiscal" : "Registrar ficha fiscal"}</button>}
@@ -115,6 +119,7 @@ function BranchFiscalSettings({ onLink }: { onLink?: () => void }) {
         </div>}
       </SettingsCard>
       <SettingsCard title="Conexión con APISUNAT">
+        {settings.business_regime_changed && <p>El régimen tributario del negocio cambió. Confirma nuevamente la vinculación de esta sucursal para emitir.</p>}
         <dl className="fiscal-issuer-grid">
           <div><dt>Credencial de producción</dt><dd>{configured ? "Configurada" : "Pendiente de configurar"}</dd></div>
           <div><dt>Emisión</dt><dd>{settings.production_enabled ? "Habilitada" : "Pausada"}</dd></div>

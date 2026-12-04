@@ -118,7 +118,7 @@ function LegacyInvitation() {
       const { error: passwordError } = await supabase.auth.updateUser({ password });
       if (passwordError) throw passwordError;
       const result = verified.current.invitation;
-      persistInvitationScope(localStorage, result);
+      persistInvitationScope(sessionStorage, result);
       setAccepted(result);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "No se pudo aceptar la invitación.");

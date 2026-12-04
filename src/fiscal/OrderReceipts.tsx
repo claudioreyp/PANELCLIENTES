@@ -4,7 +4,9 @@ import { useTenant } from "../lib/tenant";
 import type { OrderDetail } from "../types";
 import { canManageFiscal, canUseFiscalSales } from "./access";
 
-const ScopedOrderReceipts = lazy(() => import("./ScopedOrderReceipts"));
+const ScopedOrderReceipts = lazy(() => import("./ScopedOrderReceipts").catch(() => ({
+  default: ReceiptsUnavailable,
+})));
 const ordinary = { print: null, history: null };
 
 export type OrderReceiptProps = {
@@ -13,6 +15,18 @@ export type OrderReceiptProps = {
   onPrint: () => void;
   children: (slots: { print: ReactNode; history: ReactNode }) => ReactNode;
 };
+
+function ReceiptsUnavailable({ children }: OrderReceiptProps) {
+  return <>{children({
+    print: null,
+    history: <section role="alert" aria-label="Comprobantes del pedido">
+      <p>No se pudieron cargar los comprobantes de este pedido.</p>
+      <button type="button" className="button button-secondary" onClick={() => window.location.reload()}>
+        Recargar el POS
+      </button>
+    </section>,
+  })}</>;
+}
 
 export function OrderReceipts(props: OrderReceiptProps) {
   const authMode = localStorage.getItem("impulsa.authMode");

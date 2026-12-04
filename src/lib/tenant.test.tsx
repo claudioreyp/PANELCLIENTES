@@ -66,8 +66,10 @@ function Probe() {
 }
 
 function BranchProbe() {
-  const { branch, context } = useTenant();
-  return <><Probe /><output>{branch?.name || "Sin sucursal"} ({context?.branches.length ?? 0})</output></>;
+  const { branch, context, selectBranch, branchSwitchError } = useTenant();
+  return <><Probe /><output>{branch?.name || "Sin sucursal"} ({context?.branches.length ?? 0})</output>
+    <button onClick={() => selectBranch(2)}>Usar La tiendita</button>
+    {branchSwitchError && <p>{branchSwitchError}</p>}</>;
 }
 
 function ZoneProbe() {
@@ -126,17 +128,53 @@ describe("TenantProvider", () => {
     expect(apiMock).toHaveBeenCalledTimes(1);
   });
 
+  it("opens the original authorized branch, then restores the account preference in a fresh tab", async () => {
+    const store = { ...context.branches[0], id: 2, name: "La tiendita" };
+    const branches = [store, ...context.branches];
+    let preferred = 1;
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === "/context") return { ...context, branches, preferred_branch_id: preferred };
+      if (path === "/context/preferred-branch/2") { preferred = 2; return; }
+      throw new Error(path);
+    });
+    const view = render(<TenantProvider><BranchProbe /></TenantProvider>);
+    expect(await screen.findByText("Sucursal principal (2)")).toBeVisible();
+    fireEvent.click(screen.getByText("Usar La tiendita"));
+    expect(await screen.findByText("La tiendita (2)")).toBeVisible();
+    expect(apiMock).toHaveBeenCalledWith("/context/preferred-branch/2", { method: "PUT" });
+    view.unmount();
+    sessionStorage.clear();
+    render(<TenantProvider><BranchProbe /></TenantProvider>);
+    expect(await screen.findByText("La tiendita (2)")).toBeVisible();
+    preferred = 1; // Another device switched. Refreshing permissions keeps this tab's active branch.
+    fireEvent.click(screen.getByText("Actualizar acceso"));
+    expect(await screen.findByText("La tiendita (2)")).toBeVisible();
+    apiMock.mockResolvedValueOnce({ ...context, preferred_branch_id: 2 });
+    fireEvent.click(screen.getByText("Actualizar acceso"));
+    expect(await screen.findByText("Sucursal principal (1)")).toBeVisible();
+  });
+
+  it("keeps the visible scope when a branch switch cannot be confirmed", async () => {
+    const branches = [{ ...context.branches[0], id: 2, name: "La tiendita" }, ...context.branches];
+    apiMock.mockResolvedValueOnce({ ...context, branches }).mockRejectedValueOnce(new Error("Conexión perdida"));
+    render(<TenantProvider><BranchProbe /></TenantProvider>);
+    expect(await screen.findByText("Sucursal principal (2)")).toBeVisible();
+    fireEvent.click(screen.getByText("Usar La tiendita"));
+    expect(await screen.findByText("Conexión perdida")).toBeVisible();
+    expect(sessionStorage.getItem("impulsa.branchId")).toBe("1");
+  });
+
   it("drops the saved branch when assignments change and clears an empty scope", async () => {
     const branches = [...context.branches, { ...context.branches[0], id: 2, name: "Sucursal norte" }];
-    localStorage.setItem("impulsa.branchId", "1");
+    sessionStorage.setItem("impulsa.branchId", "1");
     apiMock.mockResolvedValueOnce({ ...context, branches, branch_ids: [2] })
       .mockResolvedValueOnce({ ...context, branches, branch_ids: [] });
     render(<TenantProvider><BranchProbe /></TenantProvider>);
     expect(await screen.findByText("Sucursal norte (1)")).toBeVisible();
-    expect(localStorage.getItem("impulsa.branchId")).toBe("2");
+    expect(sessionStorage.getItem("impulsa.branchId")).toBe("2");
     fireEvent.click(screen.getByRole("button", { name: "Actualizar acceso" }));
     expect(await screen.findByText("Sin sucursal (0)")).toBeVisible();
-    expect(localStorage.getItem("impulsa.branchId")).toBeNull();
+    expect(sessionStorage.getItem("impulsa.branchId")).toBeNull();
   });
 
   it("stops repeated access invalidations, clears private context and permits explicit recovery", async () => {
@@ -196,8 +234,8 @@ describe("TenantProvider", () => {
     view.rerender(<TenantProvider><ZoneProbe /></TenantProvider>);
     await screen.findByText("Pizza House");
     expect(screen.getByTestId("remembered-zone")).toHaveTextContent("52");
-    expect(Object.keys(localStorage).sort()).toEqual(["impulsa.branchId", "impulsa.businessId"]);
-    expect(sessionStorage.length).toBe(0);
+    expect(Object.keys(sessionStorage).sort()).toEqual(["impulsa.branchId", "impulsa.businessId"]);
+    expect(localStorage.length).toBe(0);
   });
 
   it("clears zone memory on logout, even when the same user logs back in", async () => {

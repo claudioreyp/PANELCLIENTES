@@ -99,8 +99,8 @@ function selectedScope() {
   const mode = localStorage.getItem("impulsa.authMode");
   const isDevMode = mode === "dev" && CAN_USE_DEV_AUTH;
   return {
-    businessId: localStorage.getItem("impulsa.businessId") || (isDevMode ? import.meta.env.VITE_DEV_BUSINESS_ID : undefined),
-    branchId: localStorage.getItem("impulsa.branchId") || (isDevMode ? import.meta.env.VITE_DEV_BRANCH_ID : undefined),
+    businessId: sessionStorage.getItem("impulsa.businessId") || (isDevMode ? import.meta.env.VITE_DEV_BUSINESS_ID : undefined),
+    branchId: sessionStorage.getItem("impulsa.branchId") || (isDevMode ? import.meta.env.VITE_DEV_BRANCH_ID : undefined),
   };
 }
 
@@ -214,6 +214,7 @@ export async function api<T>(path: string, options: RequestInit & { idempotencyK
   const method = (options.method || "GET").toUpperCase();
   // Discovery must work after the selected branch is removed from a membership.
   if (method === "GET" && /^\/(?:context|me)\/?(?:\?|$)/.test(path)) headers.delete("X-Branch-Id");
+  if (method === "PUT" && path.startsWith("/context/preferred-branch/")) headers.delete("X-Branch-Id");
   const cache = options.cache ?? (method === "GET" || method === "HEAD" ? "no-store" : undefined);
   const response = await request(`${API_BASE}${path}`, { ...options, cache, headers });
   const isJson = response.headers.get("content-type")?.includes("application/json");
