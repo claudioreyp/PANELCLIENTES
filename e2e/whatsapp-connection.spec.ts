@@ -2,11 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 
 // All account, API and gateway responses are local fixtures; no WhatsApp session is opened.
 const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWQAAAABJRU5ErkJggg==";
+const nextPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC";
 const origin = "http://127.0.0.1:5175";
 
 async function localAccount(page: Page, id: number, role = "owner") {
   let phone: string | null = id === 101 ? "A" : "C";
   let posts = 0;
+  let currentQr = png;
   let failRead = false;
   let dropAcknowledgement = false;
   const tenant = `Local ${id}`;
@@ -32,7 +34,7 @@ async function localAccount(page: Page, id: number, role = "owner") {
       if (url.pathname === "/whatsapp-qr/state" && req.method() === "GET") {
         if (failRead) return route.fulfill({ status: 503 });
         return route.fulfill({ json: { configured: true, connected: Boolean(phone), forwarding: Boolean(phone), canDisconnect: true,
-          qr: phone ? null : png, recovering: false, remoteLogoutUncertain: false } });
+          qr: phone ? null : currentQr, recovering: false, remoteLogoutUncertain: false } });
       }
       if (url.pathname === "/whatsapp-qr/disconnect" && req.method() === "POST") {
         posts++; phone = null;
@@ -62,6 +64,7 @@ async function localAccount(page: Page, id: number, role = "owner") {
     scan: (number: string) => { expect(phone).toBeNull(); phone = number; },
     phone: () => phone, posts: () => posts, writes, setOffline: () => { failRead = true; },
     loseAcknowledgement: () => { dropAcknowledgement = true; },
+    rotateQr: () => { currentQr = nextPng; },
   };
 }
 
@@ -112,5 +115,19 @@ test("reconciles a lost acknowledgement with a read and clears an unavailable QR
   local.setOffline();
   await expect(page.getByText("No se pudo consultar el estado de WhatsApp.")).toBeVisible({ timeout: 8000 });
   await expect(page.getByRole("img", { name: /QR para vincular/ })).toHaveCount(0);
+  expect(local.posts()).toBe(1);
+});
+
+test("waits for a different QR even after the gateway returns the same one", async ({ page, baseURL }) => {
+  test.skip(baseURL !== origin);
+  const local = await localAccount(page, 101);
+  await disconnect(page);
+  const image = page.getByRole("img", { name: /QR para vincular/ });
+  await expect(image).toHaveAttribute("src", png);
+  await page.getByRole("button", { name: "Esperar otro QR" }).click();
+  await expect(page.getByText("Esperando un QR distinto del anterior…")).toBeVisible();
+  await expect(image).toHaveCount(0);
+  local.rotateQr();
+  await expect(image).toHaveAttribute("src", nextPng, { timeout: 8000 });
   expect(local.posts()).toBe(1);
 });
