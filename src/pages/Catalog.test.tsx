@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../lib/api";
 import type { Catalog } from "../types";
+import { OrderProductPicker } from "../components/OrderProductPicker";
 import { CatalogPage } from "./Catalog";
 
 const resource = vi.hoisted(() => ({ data: null as Catalog | null, loading: false, error: null, refresh: vi.fn(), setData: vi.fn() }));
@@ -25,6 +26,19 @@ async function openProduct() {
   return { dialog, opener, name };
 }
 
+function catalogWithPhotos(catalog: Catalog): Catalog {
+  return {
+    ...catalog,
+    categories: [...catalog.categories, { ...catalog.categories[0], id: 4, name: "Postres", sort_order: 1 }],
+    products: Array.from({ length: 9 }, (_, i) => ({
+      id: i + 1, name: `Plato ${i}`, sku: `p${i}`, category_id: i < 4 ? 2 : 4,
+      price: 10, image_url: i ? `/foto/${i}?v=1` : null, service_channels: ["pos_counter"],
+      product_type: "standard", available: true, track_stock: false, preparation_station: "",
+      sort_order: i, variants: [], modifier_groups: [], recipe: [], combo_components: [],
+    })),
+  };
+}
+
 describe("catalog dialog accessibility", () => {
   beforeEach(() => {
     resource.data = {
@@ -42,6 +56,40 @@ describe("catalog dialog accessibility", () => {
     });
   });
   afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it("prioritizes the first photos across categories and recovers when a failed photo changes", () => {
+    const catalog = catalogWithPhotos(resource.data!);
+    resource.data = catalog;
+    const view = render(<CatalogPage />);
+    const photos = Array.from(view.container.querySelectorAll<HTMLImageElement>(".menu-product-thumb img"));
+    expect(photos.map((img) => img.getAttribute("loading"))).toEqual([
+      "eager", "eager", "eager", "eager", "eager", "eager", "lazy", "lazy",
+    ]);
+    expect(view.container.querySelector(".menu-product-thumb")).toHaveTextContent("P0");
+    expect(photos[0]).toHaveAttribute("alt", "");
+    expect(photos[0]).toHaveAttribute("decoding", "async");
+    fireEvent.error(photos[0]);
+    expect(photos[0]).not.toBeVisible();
+    expect(photos[0].parentElement).toHaveTextContent("P1");
+    resource.data = { ...catalog, products: catalog.products.map((p) => p.id === 2 ? { ...p, image_url: "/foto/1?v=2" } : p) };
+    view.rerender(<CatalogPage />);
+    const next = view.container.querySelector<HTMLImageElement>(".menu-product-thumb img")!;
+    expect(next.src).toMatch(/\/foto\/1\?v=2$/);
+    expect(next).toBeVisible();
+  });
+
+  it("prioritizes the filtered products in the order picker and keeps selection available", () => {
+    const save = vi.fn();
+    render(<OrderProductPicker catalog={catalogWithPhotos(resource.data!)} channel="counter" onSave={save} onClose={vi.fn()} />);
+    const dialog = screen.getByRole("dialog", { name: "Agregar productos" });
+    const thumb = () => within(dialog).getByRole("button", { name: /Plato 8/ }).querySelector("img")!;
+    expect(thumb()).toHaveAttribute("loading", "lazy");
+    fireEvent.change(within(dialog).getByPlaceholderText("Buscar por nombre o SKU"), { target: { value: "p8" } });
+    expect(thumb()).toHaveAttribute("loading", "eager");
+    fireEvent.click(within(dialog).getByRole("button", { name: /Plato 8/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Guardar selección" }));
+    expect(save).toHaveBeenCalledWith([expect.objectContaining({ productId: 9, quantity: 1 })]);
+  });
 
   it("places product actions after the tabs and leaves dialogs unlocked until opened", () => {
     render(<StrictMode><CatalogPage /></StrictMode>);

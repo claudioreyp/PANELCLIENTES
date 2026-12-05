@@ -77,7 +77,7 @@ it("keeps the paired terminal after PIN logout and follows subsequent email sess
 
 it.each([
   { linked: true, scope: "local", mode: "device" },
-  { linked: false, scope: "global", mode: null },
+  { linked: false, scope: "local", mode: null },
 ])("ends an email session at the appropriate scope when linked=$linked", async ({ linked, scope, mode }) => {
   rememberDeviceLink(linked);
   localStorage.setItem("impulsa.authMode", "supabase");
@@ -105,6 +105,41 @@ it("removes an older local email session before entering by PIN", async () => {
   expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
   expect(result.current.user?.id).toBe(worker.id);
   expect(localStorage.getItem("impulsa.authMode")).toBe("device");
+});
+
+it("reflects local logout when the SDK cleared storage despite an upstream error", async () => {
+  auth.getSession.mockResolvedValue({ data: { session: ownerSession } });
+  const { result } = renderHook(useAuth, { wrapper: AuthProvider });
+  await waitFor(() => expect(result.current.user?.id).toBe(owner.id));
+  auth.signOut.mockResolvedValue({ error: { status: 503 } });
+  auth.getSession.mockResolvedValue({ data: { session: null } });
+  await act(() => result.current.signOut());
+  expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+  expect(result.current.user).toBeNull();
+});
+
+it("retains explicitly requested global security logout", async () => {
+  auth.getSession.mockResolvedValue({ data: { session: ownerSession } });
+  const { result } = renderHook(useAuth, { wrapper: AuthProvider });
+  await waitFor(() => expect(result.current.user?.id).toBe(owner.id));
+  await act(() => result.current.signOut("global"));
+  expect(auth.signOut).toHaveBeenCalledWith({ scope: "global" });
+});
+
+it.each([429, 503])("restores a session after a temporary provider failure (%i)", async status => {
+  localStorage.setItem("impulsa.authMode", "supabase");
+  sessionStorage.setItem("impulsa.branchId", "7");
+  auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: { status } });
+  const { result } = renderHook(useAuth, { wrapper: AuthProvider });
+  await waitFor(() => expect(result.current.restoreError).toBeTruthy());
+  act(() => auth.onAuthStateChange.mock.calls[0][0]("INITIAL_SESSION", null));
+  expect(result.current.restoreError).toBeTruthy();
+  expect(auth.signOut).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem("impulsa.branchId")).toBe("7");
+  auth.getSession.mockResolvedValue({ data: { session: ownerSession } });
+  act(() => result.current.retryRestore());
+  await waitFor(() => expect(result.current.user?.id).toBe(owner.id));
+  expect(result.current.restoreError).toBeNull();
 });
 
 it("refreshes the identity when another tab switches from PIN to email", async () => {

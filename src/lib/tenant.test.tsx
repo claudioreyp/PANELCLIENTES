@@ -112,6 +112,7 @@ describe("TenantProvider", () => {
     expect(await screen.findByText(/No se pudo cerrar la sesión/)).toBeVisible();
     expect(screen.getByText("Sin contexto")).toBeVisible();
     expect(signOutMock).toHaveBeenCalledTimes(1);
+    expect(signOutMock).toHaveBeenCalledWith("local");
   });
 
   it("does not retry HTTP errors automatically", async () => {

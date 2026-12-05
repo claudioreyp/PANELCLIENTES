@@ -74,6 +74,13 @@ describe("authenticated API transport", () => {
     expect(authMock.refreshSession).not.toHaveBeenCalled();
   });
 
+  it.each(["getSession", "refreshSession"] as const)("keeps a throttled %s distinct from expiry", async operation => {
+    authMock.getSession.mockResolvedValue({ data: { session: null } });
+    authMock[operation].mockResolvedValue({ data: { session: null }, error: { status: 429 } });
+    await expect(authHeaders()).rejects.toMatchObject({ status: 429, code: "AUTH_UNAVAILABLE" });
+    if (operation === "getSession") expect(authMock.refreshSession).not.toHaveBeenCalled();
+  });
+
   it("replaces a backend bearer error with the session-expired message", async () => {
     authMock.getSession.mockResolvedValue({
       data: { session: { access_token: "expired-token" } },

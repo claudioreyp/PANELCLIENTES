@@ -29,6 +29,25 @@ describe("session query cache", () => {
     await cache.fetch("orders", async () => { throw Object.assign(new Error("Denied"), { status: 403 }); });
     expect(cache.entry("orders").snapshot.data).toBeNull();
   });
+  it("notifies at fetch start only when the loading state changes", async () => {
+    const cache = new QueryCache();
+    const notify = vi.fn();
+    cache.subscribe("catalog", notify, vi.fn());
+    const first = cache.fetch("catalog", async () => { throw new Error("Offline"); });
+    expect(notify).not.toHaveBeenCalled();
+    await first;
+    expect(notify).toHaveBeenCalledTimes(1);
+    notify.mockClear();
+    const retry = cache.fetch("catalog", async () => 1);
+    expect(notify).toHaveBeenCalledTimes(1);
+    await retry;
+    expect(notify).toHaveBeenCalledTimes(2);
+    notify.mockClear();
+    const background = cache.fetch("catalog", async () => 2);
+    expect(notify).not.toHaveBeenCalled();
+    await background;
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
   it("never lets late responses replace confirmed local writes or invalidated data", async () => {
     const cache = new QueryCache(); const late = deferred<number>();
     const first = cache.fetch("orders", () => late.promise);

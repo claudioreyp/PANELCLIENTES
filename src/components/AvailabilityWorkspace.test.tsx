@@ -1,11 +1,18 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { publicAssetUrl } from "../lib/api";
+import { QuerySessionProvider } from "../lib/query-session";
+import { DashboardPage } from "../pages/Dashboard";
 import type { Catalog, Product } from "../types";
 import { AvailabilityWorkspace } from "./AvailabilityWorkspace";
 
 const apiMock = vi.hoisted(() => vi.fn());
-const tenantMock = vi.hoisted(() => ({ branch: { id: 1, name: "Sucursal principal" } }));
+const tenantMock = vi.hoisted(() => ({
+  branch: { id: 1, name: "Sucursal principal" },
+  context: { role: "owner", business: { modules: { inventory: true } } },
+}));
 
 vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
@@ -91,6 +98,27 @@ describe("AvailabilityWorkspace", () => {
   });
 
   afterEach(() => cleanup());
+
+  it("reuses the local register's catalog on navigation and revalidates changes from another register", async () => {
+    installApiMock(createCatalog(2, [2]));
+    const app = (page: ReactNode) => <MemoryRouter><QuerySessionProvider>{page}</QuerySessionProvider></MemoryRouter>;
+    const first = render(app(<DashboardPage />));
+    const second = render(app(<DashboardPage />));
+    const firstRegister = within(first.container);
+    const secondRegister = within(second.container);
+    await firstRegister.findByRole("link", { name: /Chicha morada/ });
+    await secondRegister.findByRole("link", { name: /Chicha morada/ });
+
+    first.rerender(app(<AvailabilityWorkspace />));
+    // The first render on the new screen uses the catalog fetched by Inicio.
+    fireEvent.click(firstRegister.getByRole("switch", { name: "Desactivar Pizza Peperoni" }));
+    await firstRegister.findByRole("switch", { name: "Activar Pizza Peperoni" });
+    first.rerender(app(<DashboardPage />));
+    expect(firstRegister.getByRole("link", { name: /Pizza Peperoni/ })).toBeVisible();
+    expect(secondRegister.queryByRole("link", { name: /Pizza Peperoni/ })).toBeNull();
+    fireEvent.click(secondRegister.getByRole("button", { name: "Actualizar disponibilidad" }));
+    expect(await secondRegister.findByRole("link", { name: /Pizza Peperoni/ })).toBeVisible();
+  });
 
   it("replicates the compact table, unavailable counter, and ten-item pagination", async () => {
     installApiMock(createCatalog());
