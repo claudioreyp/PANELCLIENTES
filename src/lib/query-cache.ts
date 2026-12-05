@@ -45,7 +45,8 @@ export class QueryCache {
     if (entry.pending) return entry.pending;
     if (maxAge && entry.updatedAt && Date.now() - entry.updatedAt < maxAge) return;
     const version = ++entry.version;
-    this.publish(entry, { ...entry.snapshot, loading: entry.snapshot.data === null });
+    const loading = entry.snapshot.data === null;
+    if (entry.snapshot.loading !== loading) this.publish(entry, { ...entry.snapshot, loading });
     const pending = new Promise<T>((resolve) => resolve(loader())).then((data) => {
       if (this.disposed || version !== entry.version) return;
       entry.updatedAt = Date.now();

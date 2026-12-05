@@ -27,6 +27,7 @@ import {
 } from "react";
 import { ImageCropper } from "../components/ImageCropper";
 import { ModifierGroupSelector } from "../components/ModifierGroupSelector";
+import { firstProductPhotoIds, ProductThumbnail } from "../components/ProductThumbnail";
 import { PromotionWorkspace } from "../components/PromotionWorkspace";
 import { EmptyState, ErrorState, LoadingState, Money, Toast } from "../components/ui";
 import { DialogPortal, useDialogSurface } from "../lib/dialog";
@@ -1331,6 +1332,12 @@ export function CatalogPage() {
 
   const activeCategories = catalog.categories.filter((category) => category.active).sort((a, b) => a.sort_order - b.sort_order);
   const visibleProducts = menuVisibleProducts(catalog);
+  const categoryRows = tab === "products" ? activeCategories.map((category) => ({
+    category,
+    products: visibleProducts.filter((product) => product.category_id === category.id)
+      .sort((a, b) => a.sort_order - b.sort_order),
+  })) : [];
+  const firstPhotos = firstProductPhotoIds(categoryRows.flatMap(({ products }) => products));
   const uncategorizedProducts = visibleProducts.filter((product) => product.category_id === null);
   const previewImage = imagePreview || publicAssetUrl(draft?.image_url);
   const modifierUsage = modifierGroupUsageCounts(catalog);
@@ -1408,10 +1415,7 @@ export function CatalogPage() {
             <div
               className={`menu-catalog-board ${draggedCategory ? "dragging-category" : ""} ${draggedProduct ? "dragging-product" : ""}`}
             >
-              {activeCategories.map((category) => {
-                const products = visibleProducts
-                  .filter((product) => product.category_id === category.id)
-                  .sort((a, b) => a.sort_order - b.sort_order);
+              {categoryRows.map(({ category, products }) => {
                 const deleteEligibility = categoryDeleteEligibility(catalog, category.id);
                 const deleteBlockedMessage = "No puedes borrar esta categoría porque contiene los últimos productos del restaurante.";
                 return (
@@ -1551,12 +1555,12 @@ export function CatalogPage() {
                             <GripVertical aria-hidden="true" />
                           </button>
                           <button className="menu-product-main" type="button" onClick={() => openEditProduct(product)}>
-                            <span
+                            <ProductThumbnail
                               className="menu-product-thumb"
-                              style={product.image_url ? { backgroundImage: `url(${publicAssetUrl(product.image_url)})` } : undefined}
-                            >
-                              {!product.image_url && initials(product.name)}
-                            </span>
+                              product={product}
+                              fallback={initials(product.name)}
+                              eager={firstPhotos.has(product.id)}
+                            />
                             <span>
                               <strong>{product.name}</strong>
                               <small>

@@ -12,6 +12,14 @@ export function isAuthServiceUnavailable(error: unknown): boolean {
     || (typeof message === "string" && /failed to fetch|fetch failed|load failed|networkerror|network request failed/i.test(message));
 }
 
+export function isAuthRateLimited(error: unknown): boolean {
+  return detailsOf(error).status === 429;
+}
+
+export function isTemporaryAuthError(error: unknown): boolean {
+  return isAuthRateLimited(error) || isAuthServiceUnavailable(error);
+}
+
 export function friendlyAuthError(error: unknown): string {
   const details = detailsOf(error);
   const message = typeof details.message === "string" ? details.message : "";
@@ -24,7 +32,7 @@ export function friendlyAuthError(error: unknown): string {
   if (details.code === "email_not_confirmed" || /email not confirmed/i.test(message)) {
     return "Tu correo todavía no fue confirmado. Contacta a Escalar AI.";
   }
-  if (details.status === 429 || /rate limit|too many requests/i.test(message)) {
+  if (isAuthRateLimited(error) || /rate limit|too many requests/i.test(message)) {
     return "Hubo demasiados intentos. Espera un momento y vuelve a probar.";
   }
   return "No pudimos iniciar sesión. Inténtalo nuevamente.";

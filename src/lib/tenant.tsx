@@ -72,7 +72,7 @@ export function TenantProvider({ children }: { children: ReactNode }) {
         setError(null);
         setConnectionRetryAttempt(0);
         try {
-          await signOutRef.current();
+          await signOutRef.current("local");
         } catch {
           if (version === requestVersion.current) setError("No se pudo cerrar la sesión. Revisa tu conexión y vuelve a intentarlo.");
         }

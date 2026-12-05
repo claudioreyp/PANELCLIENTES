@@ -2,7 +2,8 @@ import { ChevronLeft, ChevronRight, ImageIcon, Search } from "lucide-react";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { api, publicAssetUrl } from "../lib/api";
 import { normalizeCatalogPayload } from "../lib/catalog";
-import { useBranchRealtime, usePolling } from "../lib/hooks";
+import { useBranchRealtime } from "../lib/hooks";
+import { useQuery } from "../lib/query-session";
 import { useTenant } from "../lib/tenant";
 import type { Catalog, Product } from "../types";
 import { availabilityPath, catalogAvailabilityItems, normalizeAvailabilitySearch, updateCatalogAvailability, type AvailabilityItem } from "../lib/availability";
@@ -95,12 +96,13 @@ function AvailabilityBranch() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const resource = usePolling(
+  const resource = useQuery(
+    ["catalog", branch?.id],
     async () => branch
       ? api<Catalog>(`/catalog?branch_id=${branch.id}`).then(normalizeCatalogPayload)
       : Promise.reject(new Error("Selecciona una sucursal")),
-    [branch?.id],
     20000,
+    Boolean(branch),
   );
   useBranchRealtime(branch?.id, resource.refresh);
 

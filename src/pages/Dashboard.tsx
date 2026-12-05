@@ -6,6 +6,7 @@ import { normalizeCatalogPayload } from "../lib/catalog";
 import { catalogAvailabilityItems } from "../lib/availability";
 import { datePreset, dashboardMoney, limaToday, shortDay, type DashboardReport, type DateRange } from "../lib/dashboard";
 import { useBranchRealtime, usePolling } from "../lib/hooks";
+import { useQuery } from "../lib/query-session";
 import { posRoutes } from "../lib/staff-access";
 import { useTenant } from "../lib/tenant";
 import type { Catalog } from "../types";
@@ -41,10 +42,10 @@ function DashboardBranch() {
   const [range, setRange] = useState<DateRange>(() => datePreset("Hoy", today));
   const activeRange = range.preset ? datePreset(range.preset, today) : range;
   const { reports: canReport, availability: canViewStock } = posRoutes(context);
-  const catalogResource = usePolling(async () => {
+  const catalogResource = useQuery(["catalog", branch?.id], async () => {
     if (!branch) throw new Error("Selecciona una sucursal");
     return normalizeCatalogPayload(await api<Catalog>(`/catalog?branch_id=${branch.id}`));
-  }, [branch?.id], 20000, canViewStock);
+  }, 20000, Boolean(branch) && canViewStock);
   useBranchRealtime(canViewStock ? branch?.id : undefined, catalogResource.refresh);
   const unavailable = catalogResource.data ? catalogAvailabilityItems(catalogResource.data).filter((item) => !item.available) : [];
   return <div className="dashboard-page">

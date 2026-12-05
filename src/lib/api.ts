@@ -2,7 +2,7 @@ import { supabase } from "./supabase";
 import { API_BASE, API_ORIGIN, CAN_USE_DEV_AUTH } from "./runtime";
 import { deviceCsrf } from "./device-access";
 import { requestOrderPrinting } from "./print-events";
-import { friendlyAuthError, isAuthServiceUnavailable } from "./auth-errors";
+import { friendlyAuthError, isAuthRateLimited, isTemporaryAuthError } from "./auth-errors";
 
 export { API_BASE, API_ORIGIN } from "./runtime";
 
@@ -117,11 +117,11 @@ export async function authHeaders(): Promise<Record<string, string>> {
   } else if (supabase) {
     try {
       const current = await supabase.auth.getSession();
-      if (isAuthServiceUnavailable(current.error)) throw current.error;
+      if (isTemporaryAuthError(current.error)) throw current.error;
       let { data } = current;
       if (!data.session?.access_token) {
         const refreshed = await supabase.auth.refreshSession();
-        if (isAuthServiceUnavailable(refreshed.error)) throw refreshed.error;
+        if (isTemporaryAuthError(refreshed.error)) throw refreshed.error;
         data = refreshed.data;
       }
       if (!data.session?.access_token) {
@@ -130,8 +130,8 @@ export async function authHeaders(): Promise<Record<string, string>> {
       headers.Authorization = `Bearer ${data.session.access_token}`;
     } catch (caught) {
       // A provider outage is not an expired session and must not trigger logout.
-      if (isAuthServiceUnavailable(caught)) {
-        throw new ApiError(friendlyAuthError(caught), 503, undefined, "AUTH_UNAVAILABLE");
+      if (isTemporaryAuthError(caught)) {
+        throw new ApiError(friendlyAuthError(caught), isAuthRateLimited(caught) ? 429 : 503, undefined, "AUTH_UNAVAILABLE");
       }
       throw caught;
     }

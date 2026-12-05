@@ -3,13 +3,15 @@ import type { User } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
 import { CAN_USE_DEV_AUTH } from "./runtime";
 import { deviceRequest, getDeviceSession, hasRememberedDeviceLink } from "./device-access";
-import { friendlyAuthError } from "./auth-errors";
+import { friendlyAuthError, isTemporaryAuthError } from "./auth-errors";
 
 export { friendlyAuthError } from "./auth-errors";
 
 type AuthState = {
   user: User | { id: string; email: string } | null;
   loading: boolean;
+  restoreError: string | null;
+  retryRestore: () => void;
   canUseDevMode: boolean;
   signIn: (email: string, password: string, invitedBusinessId?: number) => Promise<void>;
   signInDev: () => void;
@@ -42,6 +44,8 @@ function setSignedOutMode(previousMode: string | null) {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthState["user"]>(null);
   const [loading, setLoading] = useState(true);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
   const authChange = useRef({ pending: false });
   const canUseDevMode = CAN_USE_DEV_AUTH;
 
@@ -54,6 +58,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       let mode = localStorage.getItem("impulsa.authMode");
       const current = () => active && version === restoreVersion && change === authChange.current && !change.pending
         && mode === localStorage.getItem("impulsa.authMode");
+      setRestoreError(null);
       try {
         if (mode === "device") {
           const session = await getDeviceSession();
@@ -78,13 +83,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
           const result = await supabase?.auth.getSession();
           if (!current()) return;
+          if (result?.error) throw result.error;
           const session = result?.data.session;
           if (session?.user) bindTabAccount(session.user.id);
           setUser(session?.user || null);
           if (session?.access_token) localStorage.setItem("impulsa.authMode", "supabase");
         }
-      } catch {
-        if (current()) setUser(null);
+      } catch (error) {
+        if (!current()) return;
+        if (isTemporaryAuthError(error)) setRestoreError(friendlyAuthError(error));
+        else setUser(null);
       } finally {
         if (active && version === restoreVersion) setLoading(false);
       }
@@ -100,7 +108,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const subscription = supabase?.auth.onAuthStateChange((event, session) => {
       const mode = localStorage.getItem("impulsa.authMode");
       if (!active || authChange.current.pending || mode === "device" || mode === "dev") return;
+      // The SDK can emit an empty initial event on a network error. restore() reads the actual result.
+      if (event === "INITIAL_SESSION" && !session) return;
       ++restoreVersion;
+      setRestoreError(null);
       if (!session && event === "SIGNED_OUT") setSignedOutMode(mode);
       if (session?.user) bindTabAccount(session.user.id);
       setUser(session?.user || null);
@@ -112,7 +123,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("storage", onModeChanged);
       subscription?.unsubscribe();
     };
-  }, [canUseDevMode]);
+  }, [canUseDevMode, restoreAttempt]);
+
+  function retryRestore() {
+    setLoading(true);
+    setRestoreAttempt(attempt => attempt + 1);
+  }
 
   // A shared terminal can be revoked or change workers in another tab while an idle view is open.
   const userId = user?.id;
@@ -175,6 +191,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sessionStorage.removeItem("impulsa.branchId");
       localStorage.removeItem("impulsa.devRole");
       setUser(data.user);
+      setRestoreError(null);
     } finally {
       authChange.current.pending = false;
     }
@@ -184,6 +201,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!canUseDevMode) return;
     bindTabAccount("dev-owner");
     localStorage.setItem("impulsa.authMode", "dev");
+    setRestoreError(null);
     setUser({ id: "dev-owner", email: "owner@impulsa.local" });
   }
 
@@ -202,6 +220,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
       localStorage.setItem("impulsa.authMode", "device");
+      setRestoreError(null);
       bindTabAccount(session.user.id);
       sessionStorage.setItem("impulsa.businessId", String(session.business_id));
       sessionStorage.setItem("impulsa.branchId", String(session.branch_id));
@@ -212,7 +231,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  async function signOut(scope?: "local" | "global") {
+  async function signOut(scope: "local" | "global" = "local") {
     if (authChange.current.pending) throw new Error("Ya hay un cambio de sesión en curso.");
     authChange.current = { pending: true };
     try {
@@ -221,8 +240,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const session = await getDeviceSession();
         if (session.linked && session.user) await deviceRequest("logout", {});
       } else if (supabase && mode !== "dev") {
-        const { error } = await supabase.auth.signOut({ scope: scope ?? (hasRememberedDeviceLink() ? "local" : "global") });
-        if (error) throw error;
+        const { error } = await supabase.auth.signOut({ scope });
+        if (error) {
+          const remaining = await supabase.auth.getSession();
+          if (remaining.error || remaining.data.session) throw error;
+          // The SDK can remove its local session even if server logout fails.
+          setSignedOutMode(mode);
+          setUser(null);
+          if (scope === "global") throw error;
+          return;
+        }
       }
       setSignedOutMode(mode);
       setUser(null);
@@ -232,7 +259,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, canUseDevMode, signIn, signInDev, signInDevice, signOut }}>
+    <AuthContext.Provider value={{ user, loading, restoreError, retryRestore, canUseDevMode, signIn, signInDev, signInDevice, signOut }}>
       {children}
     </AuthContext.Provider>
   );

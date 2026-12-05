@@ -9,7 +9,6 @@ import {
   X,
 } from "lucide-react";
 import { useId, useState } from "react";
-import { publicAssetUrl } from "../lib/api";
 import { validateProductSelection } from "../lib/catalog";
 import { DialogPortal, useDialogSurface } from "../lib/dialog";
 import {
@@ -26,6 +25,7 @@ import {
 } from "../lib/order-builder";
 import type { Catalog, Product } from "../types";
 import { ModifierGroupSelector } from "./ModifierGroupSelector";
+import { firstProductPhotoIds, ProductThumbnail } from "./ProductThumbnail";
 import { Modal, Money, Toast } from "./ui";
 
 type OrderProductPickerProps = {
@@ -73,6 +73,7 @@ export function OrderProductPicker({
     const matchesCategory = categoryId === "all" || product.category_id === categoryId;
     return matchesCategory && (!term || product.name.toLocaleLowerCase("es-PE").includes(term) || product.sku.toLocaleLowerCase("es-PE").includes(term));
   });
+  const firstPhotos = firstProductPhotoIds(filteredProducts);
 
   function beginProduct(product: Product) {
     const activeVariants = product.variants.filter((variant) => variant.active && variant.available !== false);
@@ -150,12 +151,12 @@ export function OrderProductPicker({
                 <div className="order-picker-grid">
                   {filteredProducts.map((product) => (
                     <button key={product.id} className="order-picker-product" disabled={Boolean(productUnavailableReason(product))} onClick={() => beginProduct(product)}>
-                      <span
+                      <ProductThumbnail
                         className="order-picker-product-image"
-                        style={publicAssetUrl(product.image_url) ? { backgroundImage: `url(${publicAssetUrl(product.image_url)})` } : undefined}
-                      >
-                        {!product.image_url && product.name.slice(0, 1).toUpperCase()}
-                      </span>
+                        product={product}
+                        fallback={product.name.slice(0, 1).toUpperCase()}
+                        eager={firstPhotos.has(product.id)}
+                      />
                       <span><strong>{product.name}</strong><small>{productUnavailableReason(product) || product.description || "Disponible"}</small><b><Money value={product.price} /></b></span>
                       <Plus />
                     </button>

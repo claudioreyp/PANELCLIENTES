@@ -111,18 +111,19 @@ function ProtectedApp() {
 }
 
 export function App() {
-  const { user, loading } = useAuth();
+  const { user, loading, restoreError, retryRestore } = useAuth();
   if (loading) return <LoadingState label="Verificando tu sesión..." />;
+  const retryAccess = restoreError && <main className="standalone-state"><ErrorState message={restoreError} onRetry={retryRestore} /></main>;
   return (
     <Suspense fallback={<LoadingState label="Abriendo el módulo..." />}><Routes>
       <Route path="/tienda/:slug" element={<PublicStorePage />} />
       <Route path="/reservar/:slug" element={<PublicReservationPage />} />
       <Route path="/invitacion" element={<InvitationPage />} />
       <Route path="/activar-dispositivo" element={<ActivateDevicePage />} />
-      <Route path="/acceso-pin" element={user ? <Navigate to="/" replace /> : <GuestAccess pin />} />
+      <Route path="/acceso-pin" element={retryAccess || (user ? <Navigate to="/" replace /> : <GuestAccess pin />)} />
       <Route path="/recuperar-contrasena" element={<PasswordRecoveryPage />} />
-      <Route path="/login" element={user ? <Navigate to="/" replace /> : <GuestAccess />} />
-      <Route path="/*" element={user ? <TenantProvider key={user.id}><ProtectedApp /></TenantProvider> : <Navigate to="/login" replace />} />
+      <Route path="/login" element={retryAccess || (user ? <Navigate to="/" replace /> : <GuestAccess />)} />
+      <Route path="/*" element={retryAccess || (user ? <TenantProvider key={user.id}><ProtectedApp /></TenantProvider> : <Navigate to="/login" replace />)} />
     </Routes></Suspense>
   );
 }
