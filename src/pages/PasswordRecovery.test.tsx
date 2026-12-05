@@ -116,7 +116,7 @@ describe("POS password recovery", () => {
       expect(screen.queryByLabelText("Nueva contraseña")).not.toBeInTheDocument();
       expect(recoveryAuth.resetPasswordForEmail).toHaveBeenCalledOnce();
       expect(recoveryAuth.resetPasswordForEmail).toHaveBeenCalledWith(restaurantEmail, {
-        redirectTo: `https://pos.escalarai.tech${recoveryPath}`,
+        redirectTo: `https://pos.escalarai.com${recoveryPath}`,
       });
     },
   );

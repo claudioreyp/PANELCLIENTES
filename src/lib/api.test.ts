@@ -1,6 +1,25 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, publicApi } from "./api";
 
+describe("public menu assets during the API domain migration", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it.each(["https://api.escalarai.com", "https://api.escalarai.tech"])("uses the configured production origin %s for stored Escalar photos", async origin => {
+    vi.stubEnv("VITE_API_BASE_URL", origin + "/api/v1");
+    vi.resetModules();
+    const { publicAssetUrl } = await import("./api");
+    const photo = "/api/v1/public/catalog/products/27/image?v=2#preview";
+    expect(publicAssetUrl(photo)).toBe(origin + photo);
+    expect(publicAssetUrl("https://api.escalarai.tech" + photo)).toBe(origin + photo);
+    for (const other of ["https://cdn.example/photo.png", "https://api.escalarai.tech.example/photo.png", "data:image/png;base64,AAAA", "blob:https://example.com/id"]) {
+      expect(publicAssetUrl(other)).toBe(other);
+    }
+  });
+});
+
 describe("API transport errors", () => {
   afterEach(() => {
     vi.useRealTimers();

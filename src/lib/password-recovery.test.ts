@@ -53,7 +53,7 @@ describe("password recovery", () => {
     const recovery = createPasswordRecovery();
     expect(mocks.createRecoverySupabase).not.toHaveBeenCalled();
     await recovery.requestCode(" OWNER@EXAMPLE.COM ");
-    expect(mocks.resetPasswordForEmail).toHaveBeenCalledWith(email, { redirectTo: "https://pos.escalarai.tech/recuperar-contrasena" });
+    expect(mocks.resetPasswordForEmail).toHaveBeenCalledWith(email, { redirectTo: "https://pos.escalarai.com/recuperar-contrasena" });
     await recovery.verifyCode(email, ` ${token} `);
     expect(mocks.verifyOtp).toHaveBeenCalledWith({ email, token, type: "recovery" });
     await recovery.changePassword(password);
