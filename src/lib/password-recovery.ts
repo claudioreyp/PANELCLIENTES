@@ -1,7 +1,7 @@
 import { isAuthServiceUnavailable } from "./auth-errors";
 import { createRecoverySupabase } from "./supabase";
 
-const recoveryRedirect = "https://pos.escalarai.tech/recuperar-contrasena";
+const recoveryRedirect = "https://pos.escalarai.com/recuperar-contrasena";
 const passwordRequirements = "Usa al menos 12 caracteres e incluye una mayúscula, una minúscula, un número y un símbolo.";
 const maxPasswordBytes = 72;
 const passwordSizeHelp = `El máximo es de ${maxPasswordBytes} bytes. Las letras con tilde y los emojis ocupan más de un byte.`;

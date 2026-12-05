@@ -270,6 +270,9 @@ export async function publicApi<T>(path: string, options: RequestInit & { idempo
 
 export function publicAssetUrl(path?: string | null): string | undefined {
   if (!path) return undefined;
+  if (API_ORIGIN === "https://api.escalarai.com") {
+    path = path.replace(/^https:\/\/api\.escalarai\.tech(?=\/)/i, API_ORIGIN);
+  }
   if (/^(https?:|data:|blob:)/i.test(path)) return path;
   return `${API_ORIGIN}${path.startsWith("/") ? path : `/${path}`}`;
 }
